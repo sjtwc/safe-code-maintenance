@@ -26,7 +26,9 @@ def config_validate(ctx: typer.Context) -> None:
     checks["github_token"] = "set" if app.settings.github_token else "missing"
     checks["github_bot_login"] = "set" if app.settings.github_bot_login else "missing"
     checks["llm_model"] = "set" if app.settings.llm_model else "missing"
-    checks["llm_api_key"] = "set" if app.settings.llm_api_key else "missing"
+    checks["llm_api_key"] = (  # pragma: allowlist secret
+        "set" if app.settings.llm_api_key else "missing"
+    )
     try:
         app.store.list_runs(limit=1)
         checks["database"] = "ok"
