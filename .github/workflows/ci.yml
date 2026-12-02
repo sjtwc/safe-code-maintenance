@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Install dependencies
+        run: uv sync --extra dev
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Type check
+        run: uv run mypy src
+
+      - name: Secret scan
+        run: |
+          uv run detect-secrets scan src/ > /tmp/secrets.json
+          uv run python - <<'PY'
+          import json
+          from pathlib import Path
+
+          data = json.loads(Path("/tmp/secrets.json").read_text())
+          if data.get("results"):
+              raise SystemExit(f"Secrets detected: {sorted(data['results'])}")
+          PY
+
+      - name: Tests and coverage
+        run: uv run pytest --cov=src/scm_agent --cov-report=term-missing
+
+  docker:
+    name: docker-sandbox
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Install dependencies
+        run: uv sync --extra dev
+
+      - name: Build sandbox image
+        run: docker build -t scm-agent-sandbox:dev docker/sandbox
+
+      - name: Docker and end-to-end tests
+        run: uv run pytest -m "docker or e2e"

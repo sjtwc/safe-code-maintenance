@@ -1,0 +1,70 @@
+# Operations Runbook
+
+## Safety invariants
+
+- The agent never merges, enables auto-merge, marks a PR ready for review, or writes to the
+  upstream default branch.
+- The bot has read access to upstream and write access only to its own fork.
+- The sandbox never receives GitHub or model credentials.
+- A run stops at `awaiting_human`; a human merges or closes the Draft PR.
+
+## Daily checks
+
+```bash
+scm-agent run list --status awaiting_human
+scm-agent sync
+scm-agent admin config-validate
+```
+
+## Recovery after an interrupted run
+
+```bash
+scm-agent admin recover --stale-minutes 30
+```
+
+Recovery marks stale active runs failed, removes orphan sandbox containers, and deletes
+unpublished workspaces. A pushed branch or open Draft PR is left for human review.
+
+## Rate limits and timeouts
+
+- GitHub rate limits are retried with backoff and `Retry-After`.
+- A run that exhausts retries fails with exit code `5`.
+- Sandbox timeouts use exit code `8`; increase `SANDBOX_TIMEOUT_SECONDS` only after checking the
+  repository size and check duration.
+
+## Token rotation
+
+1. Create a new fine-grained token for the bot with the same least-privilege permissions.
+2. Update `GITHUB_TOKEN` in the environment or secret store.
+3. Run `scm-agent admin config-validate`.
+4. Revoke the old token.
+5. Never place the token in `.env` files that are committed, logs, artifacts, or the sandbox.
+
+## Retention and purge
+
+```bash
+scm-agent admin purge --dry-run
+scm-agent admin purge
+```
+
+Runs and audit data default to 90 days; artifacts default to 30 days. Export audit records before
+purging when required. Active runs, runs awaiting a human decision, and open Draft PRs are never
+purged.
+
+## Incident response
+
+1. Cancel active runs: `scm-agent run cancel <run-id>`.
+2. Inspect the run report: `scm-agent run report <run-id>`.
+3. Check the Draft PR on GitHub and close it if it is unsafe.
+4. Rotate the bot token if credentials may be exposed.
+5. Preserve audit records; do not purge the affected runs.
+6. Record the incident and update the constitution or guardrails if a new failure mode was found.
+
+## Model and prompt-injection failures
+
+- Repository content is untrusted data. The system prompt forbids following instructions found in
+  code, tests, or comments.
+- Model output is validated before applying: paths must be relative, must stay inside the
+  workspace, and must pass guardrails and secret scanning.
+- If a run behaves unexpectedly, cancel it, inspect the artifact and audit records, and add a
+  regression test before changing the prompts.

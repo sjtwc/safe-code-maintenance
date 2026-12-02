@@ -1,0 +1,708 @@
+from __future__ import annotations
+
+import re
+import threading
+import uuid
+from collections.abc import Callable
+from typing import Any
+
+from sqlalchemy.exc import IntegrityError
+
+from scm_agent.adapters.checks.discovery import CheckDiscovery
+from scm_agent.adapters.persistence.repositories import SqliteStore
+from scm_agent.adapters.sandbox.workspace import GitWorkspace, WorkspaceManager
+from scm_agent.analyzers.bug_fixes import BugFixAnalyzer
+from scm_agent.analyzers.dependencies import DependencyAnalyzer
+from scm_agent.config import Settings
+from scm_agent.domain.enums import (
+    TERMINAL_RUN_STATUSES,
+    ActorType,
+    CandidateKind,
+    RunStatus,
+    ValidationPhase,
+    ValidationStatus,
+)
+from scm_agent.domain.errors import (
+    CheckValidationError,
+    ConcurrentRunError,
+    GuardrailViolationError,
+    NoCandidateError,
+    NotFoundError,
+    PolicyError,
+    ScmAgentError,
+)
+from scm_agent.domain.models import (
+    CandidateChange,
+    CheckResult,
+    CheckSpec,
+    DraftPullRequest,
+    MaintenanceRun,
+    ProposedChangeSet,
+    RepositoryConnection,
+    ValidationResult,
+    utc_now,
+)
+from scm_agent.domain.ports import (
+    ArtifactStore,
+    ModelClient,
+    RepositoryHost,
+    SandboxRunner,
+)
+from scm_agent.domain.state_machine import RunStateMachine
+from scm_agent.policies.protected_paths import is_protected
+from scm_agent.services.audit_service import AuditService
+from scm_agent.services.candidate_service import CandidateService
+from scm_agent.services.decision_sync_service import DecisionSyncService
+from scm_agent.services.guardrail_service import GuardrailService
+from scm_agent.services.report_service import ReportService
+from scm_agent.services.repository_service import RepositoryService
+
+
+class RunService:
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        store: SqliteStore,
+        host: RepositoryHost,
+        sandbox: SandboxRunner,
+        model: ModelClient,
+        artifacts: ArtifactStore,
+        workspace_manager: WorkspaceManager,
+        audit: AuditService,
+        guardrails: GuardrailService,
+        check_discovery: CheckDiscovery | None = None,
+        dependency_analyzer: DependencyAnalyzer | None = None,
+        bug_analyzer: BugFixAnalyzer | None = None,
+        candidates: CandidateService | None = None,
+        progress: Callable[[str], None] | None = None,
+    ) -> None:
+        self.settings = settings
+        self.store = store
+        self.host = host
+        self.sandbox = sandbox
+        self.model = model
+        self.artifacts = artifacts
+        self.workspace_manager = workspace_manager
+        self.audit = audit
+        self.guardrails = guardrails
+        self.repositories = RepositoryService(store, host, settings)
+        self.check_discovery = check_discovery or CheckDiscovery()
+        self.dependency_analyzer = dependency_analyzer or DependencyAnalyzer()
+        self.bug_analyzer = bug_analyzer or BugFixAnalyzer()
+        self.candidate_service = candidates or CandidateService()
+        self._progress = progress or (lambda _message: None)
+        self.report_service = ReportService(store)
+        self.decision_sync = DecisionSyncService(store, host, audit)
+        self._state_machine = RunStateMachine(settings.max_repair_attempts)
+        self._semaphore = threading.BoundedSemaphore(settings.max_concurrent_runs)
+        self._workspaces: dict[str, GitWorkspace] = {}
+        from scm_agent.agent.graph import RunGraph
+
+        self._graph = RunGraph(self)
+
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+    def start(
+        self,
+        repo: RepositoryConnection,
+        *,
+        requested_by: str = "cli",
+        goal: str = "auto",
+    ) -> MaintenanceRun:
+        if self.store.active_run_for_repository(repo.id) is not None:
+            raise ConcurrentRunError("An active run already exists for this repository")
+        if not self._semaphore.acquire(blocking=False):
+            raise ConcurrentRunError("The maximum number of concurrent runs is in use")
+        now = utc_now()
+        run = MaintenanceRun(
+            id=str(uuid.uuid4()),
+            repository_id=repo.id,
+            requested_by=requested_by,
+            base_branch=repo.default_branch,
+            created_at=now,
+            updated_at=now,
+        )
+        try:
+            self.store.create_run(run)
+        except IntegrityError as exc:
+            self._semaphore.release()
+            raise ConcurrentRunError("An active run already exists for this repository") from exc
+        self.audit.record(
+            run.id,
+            "run.created",
+            actor_type=ActorType.HUMAN,
+            actor_id=requested_by,
+            details={"goal": goal},
+        )
+        try:
+            self._graph.execute(run.id, repo.id, goal)
+        except NoCandidateError as exc:
+            self.stage_abandon(run.id, exc.message)
+        except GuardrailViolationError as exc:
+            self.stage_abandon(run.id, exc.message)
+        except ScmAgentError as exc:
+            self.stage_fail(run.id, exc.code, exc.message)
+        except Exception as exc:  # pragma: no cover - defensive boundary
+            self.stage_fail(run.id, "internal_error", str(exc))
+        finally:
+            self._semaphore.release()
+            self.sandbox.cleanup()
+        return self.store.get_run(run.id) or run
+
+    def status(self, run_id: str) -> MaintenanceRun:
+        return self._require_run(run_id)
+
+    def list_runs(
+        self, *, repository_id: str | None = None, status: str | None = None, limit: int = 20
+    ) -> list[MaintenanceRun]:
+        return self.store.list_runs(repository_id=repository_id, status=status, limit=limit)
+
+    def report(self, run_id: str) -> dict[str, Any]:
+        self._require_run(run_id)
+        return self.report_service.build(run_id)
+
+    def cancel(self, run_id: str) -> MaintenanceRun:
+        run = self._require_run(run_id)
+        if run.status in TERMINAL_RUN_STATUSES:
+            return run
+        self.stage_abandon(run_id, "Cancelled by human request")
+        return self.store.get_run(run_id) or run
+
+    def sync(self, run_id: str | None = None) -> list[MaintenanceRun]:
+        runs = (
+            [self._require_run(run_id)]
+            if run_id
+            else [
+                run
+                for run in self.store.list_runs(limit=100)
+                if run.status is RunStatus.AWAITING_HUMAN
+            ]
+        )
+        return [self.decision_sync.sync(run) for run in runs]
+
+    # ------------------------------------------------------------------
+    # Graph stages
+    # ------------------------------------------------------------------
+    def stage_validate_access(self, run_id: str, repo_id: str) -> None:
+        self._require_run(run_id)
+        repo = self._require_repo(repo_id)
+        info = self.host.verify_access(repo.owner, repo.name)
+        if info.can_push:
+            raise PolicyError(
+                "The bot has write access to the upstream repository; refusing to run"
+            )
+        self.host.ensure_fork(repo.owner, repo.name)
+        self.host.sync_fork(repo.owner, repo.name)
+        self._progress("Analyzing repository")
+        self._transition(run_id, "run.started")
+        self.store.update_run(run_id, started_at=utc_now())
+        self.audit.record(run_id, "access.verified")
+        self.audit.record(run_id, "run.started")
+
+    def stage_prepare_workspace(self, run_id: str, repo_id: str) -> str:
+        run = self._require_run(run_id)
+        repo = self._require_repo(repo_id)
+        self._progress("Preparing workspace")
+        branch_name = f"agent/{run.id[:8]}-maintenance"
+        workspace = self.workspace_manager.create(run.id, branch_name)
+        workspace.clone(self.repositories.clone_url(repo), token=self.settings.github_token)
+        workspace.create_branch()
+        workspace.set_remote("fork", self.repositories.fork_url(repo))
+        self._workspaces[run.id] = workspace
+        self.store.update_run(run.id, base_sha=workspace.base_sha, branch_name=branch_name)
+        self.audit.record(run.id, "workspace.prepared", details={"branch_name": branch_name})
+        return branch_name
+
+    def stage_analyze_and_baseline(self, run_id: str, repo_id: str, goal: str) -> str | None:
+        run = self._require_run(run_id)
+        repo = self._require_repo(repo_id)
+        workspace = self._require_workspace(run_id)
+        specs = self.check_discovery.discover(workspace.repo, repo.check_commands)
+        self._progress("Running baseline checks")
+        prepare_results = self._install_dependencies(workspace)
+        if any(not result.ok for result in prepare_results):
+            details = "\n".join(
+                f"{result.command}: {result.stderr or result.stdout}"
+                for result in prepare_results
+                if not result.ok
+            )
+            raise CheckValidationError(
+                "Dependency installation failed", details={"output": details[-4000:]}
+            )
+        baseline = self.sandbox.verify(workspace.repo, specs)
+        self._store_validation(run, ValidationPhase.BASELINE, 0, baseline)
+        baseline_ok = all(result.result.ok for result in baseline)
+        self.audit.record(run_id, "baseline.passed" if baseline_ok else "baseline.failed")
+
+        candidates: list[CandidateChange] = []
+        if baseline_ok and goal != "bug":
+            candidates.extend(self.dependency_analyzer.find_candidates(run_id, workspace.repo))
+        if not baseline_ok and goal != "deps":
+            candidates.extend(self.bug_analyzer.find_candidates(run_id, baseline, workspace.repo))
+        if not candidates:
+            self.audit.record(run_id, "no_candidate")
+            return None
+        for candidate in candidates:
+            self.store.add_candidate(candidate)
+        selection = self.candidate_service.select(candidates)
+        if selection.selected is None:
+            self.audit.record(run_id, "no_candidate")
+            return None
+        self.store.select_candidate(run_id, selection.selected.id, selection.rejections)
+        self._transition(run_id, "candidate.selected")
+        self.store.update_run(run_id, selected_candidate_id=selection.selected.id)
+        self.audit.record(
+            run_id,
+            "candidate.selected",
+            details={"candidate_id": selection.selected.id, "kind": selection.selected.kind.value},
+        )
+        return selection.selected.id
+
+    def stage_apply_change(self, run_id: str) -> None:
+        run = self._require_run(run_id)
+        candidate = self._require_candidate(run)
+        workspace = self._require_workspace(run_id)
+        self._progress("Change prepared")
+        if candidate.kind is CandidateKind.DEPENDENCY_UPGRADE:
+            self._apply_dependency_change(candidate, workspace)
+        else:
+            patch = self.model.propose_patch(
+                candidate_kind=candidate.kind.value,
+                target=candidate.target,
+                summary=candidate.summary,
+                failure_context=str(candidate.evidence.get("output_tail", "")),
+                files_context=self._files_context(workspace),
+            )
+            workspace.write_files(patch.files)
+        changed_files = workspace.changed_files()
+        if not changed_files:
+            raise CheckValidationError("The proposed change did not modify any files")
+        files_changed, lines_added, lines_removed = workspace.diff_stats()
+        change_set = ProposedChangeSet(
+            id=str(uuid.uuid4()),
+            run_id=run_id,
+            branch_name=workspace.branch_name,
+            base_sha=workspace.base_sha or workspace.current_sha(),
+            head_sha=workspace.current_sha(),
+            files_changed=files_changed,
+            lines_added=lines_added,
+            lines_removed=lines_removed,
+            diff_summary=workspace.diff_text()[:20_000],
+            created_at=utc_now(),
+        )
+        if self.store.get_change_set(run_id) is None:
+            self.store.add_change_set(change_set)
+        else:
+            self.store.update_change_set(
+                run_id,
+                branch_name=change_set.branch_name,
+                base_sha=change_set.base_sha,
+                head_sha=change_set.head_sha,
+                files_changed=change_set.files_changed,
+                lines_added=change_set.lines_added,
+                lines_removed=change_set.lines_removed,
+                diff_summary=change_set.diff_summary,
+                scope_ok=change_set.scope_ok,
+            )
+        self.audit.record(
+            run_id,
+            "change.applied",
+            details={
+                "files_changed": files_changed,
+                "lines_added": lines_added,
+                "lines_removed": lines_removed,
+            },
+        )
+
+    def stage_guardrail_review(self, run_id: str) -> bool:
+        run = self._require_run(run_id)
+        candidate = self._require_candidate(run)
+        change_set = self._require_change_set(run_id)
+        workspace = self._require_workspace(run_id)
+        self._progress("Reviewing guardrails")
+        changed_files = workspace.changed_files()
+        result = self.guardrails.evaluate(
+            run_id=run_id,
+            kind=candidate.kind,
+            workspace=workspace.repo,
+            changed_files=changed_files,
+            lines_added=change_set.lines_added,
+            lines_removed=change_set.lines_removed,
+        )
+        if not result.passed:
+            self.audit.record(
+                run_id,
+                "guardrail.blocked",
+                details={"violations": result.violations},
+            )
+            return False
+        self.audit.record(run_id, "guardrail.passed")
+        return True
+
+    def stage_post_change_validation(self, run_id: str) -> bool:
+        run = self._require_run(run_id)
+        candidate = self._require_candidate(run)
+        workspace = self._require_workspace(run_id)
+        repo = self._require_repo(run.repository_id)
+        self._progress("Running checks")
+        self._transition(run_id, "validation.started")
+        self.audit.record(run_id, "validation.started")
+        specs = self.check_discovery.discover(workspace.repo, repo.check_commands)
+        attempt = run.attempt
+        while True:
+            if candidate.kind is CandidateKind.DEPENDENCY_UPGRADE:
+                prepare_results = self._install_dependencies(workspace)
+                if any(not result.ok for result in prepare_results):
+                    results = [
+                        CheckResult(
+                            spec=CheckSpec(name="install", command=["uv", "pip", "install"]),
+                            result=result,
+                        )
+                        for result in prepare_results
+                    ]
+                else:
+                    results = self.sandbox.verify(workspace.repo, specs)
+            else:
+                results = self.sandbox.verify(workspace.repo, specs)
+            self._store_validation(run, ValidationPhase.POST_CHANGE, attempt, results)
+            if all(result.result.ok for result in results):
+                self._transition(run_id, "validation.passed")
+                self.audit.record(run_id, "validation.passed")
+                return True
+            if (
+                candidate.kind is CandidateKind.BUG_FIX
+                and attempt < self.settings.max_repair_attempts
+            ):
+                attempt += 1
+                self.store.update_run(run_id, attempt=attempt)
+                self._repair_bug_fix(run, candidate, workspace, results)
+                self.audit.record(run_id, "validation.retried", details={"attempt": attempt})
+                continue
+            break
+        self.audit.record(run_id, "validation.failed")
+        return False
+
+    def stage_create_draft_pr(self, run_id: str) -> None:
+        run = self._require_run(run_id)
+        repo = self._require_repo(run.repository_id)
+        candidate = self._require_candidate(run)
+        change_set = self._require_change_set(run_id)
+        workspace = self._require_workspace(run_id)
+        self._progress("Creating Draft PR")
+        message = self._commit_message(candidate)
+        head_sha = workspace.commit(message)
+        workspace.push(self.repositories.fork_url(repo))
+        body = self._pr_body(run, repo, candidate, change_set)
+        pr_info = self.host.create_draft_pull_request(
+            repo.owner,
+            repo.name,
+            title=message,
+            body=body,
+            head_ref=workspace.branch_name,
+            base_ref=run.base_branch,
+        )
+        now = utc_now()
+        self.store.upsert_pull_request(
+            DraftPullRequest(
+                id=str(uuid.uuid4()),
+                run_id=run_id,
+                repository_id=repo.id,
+                number=pr_info.number,
+                url=pr_info.url,
+                head_ref=pr_info.head_ref,
+                base_ref=pr_info.base_ref,
+                state=pr_info.state,
+                is_draft=pr_info.is_draft,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        self._transition(run_id, "pr.created")
+        self.store.update_run(
+            run_id,
+            base_sha=workspace.base_sha,
+            branch_name=workspace.branch_name,
+        )
+        self.audit.record(
+            run_id,
+            "pr.created",
+            details={"number": pr_info.number, "url": pr_info.url, "head_sha": head_sha},
+        )
+        self.audit.record(run_id, "run.awaiting_human")
+        self._progress("Awaiting human review")
+
+    def stage_abandon(self, run_id: str, reason: str) -> None:
+        run = self.store.get_run(run_id)
+        if run is None or run.status in TERMINAL_RUN_STATUSES:
+            return
+        self.store.update_run(
+            run_id,
+            status=RunStatus.ABANDONED.value,
+            error_code="abandoned",
+            error_message=reason,
+            finished_at=utc_now(),
+        )
+        self.audit.record(run_id, "run.abandoned", details={"reason": reason})
+        self._cleanup_workspace(run_id)
+
+    def stage_fail(self, run_id: str, code: str, message: str) -> None:
+        run = self.store.get_run(run_id)
+        if run is None or run.status in TERMINAL_RUN_STATUSES:
+            return
+        self.store.update_run(
+            run_id,
+            status=RunStatus.FAILED.value,
+            error_code=code,
+            error_message=message,
+            finished_at=utc_now(),
+        )
+        self.audit.record(run_id, "run.failed", details={"code": code, "message": message})
+        self._cleanup_workspace(run_id)
+
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
+    def _transition(self, run_id: str, event: str) -> str:
+        run = self._require_run(run_id)
+        target = self._state_machine.transition(run.status, event, attempt=run.attempt)
+        self.store.update_run(run_id, status=target.value)
+        return target.value
+
+    def _require_run(self, run_id: str) -> MaintenanceRun:
+        run = self.store.get_run(run_id)
+        if run is None:
+            raise NotFoundError(f"Run {run_id} not found")
+        return run
+
+    def _require_repo(self, repo_id: str) -> RepositoryConnection:
+        repo = self.store.get_repository(repo_id)
+        if repo is None:
+            raise NotFoundError(f"Repository {repo_id} not found")
+        return repo
+
+    def _require_candidate(self, run: MaintenanceRun) -> CandidateChange:
+        if run.selected_candidate_id is None:
+            raise NoCandidateError("No candidate selected")
+        candidates = self.store.list_candidates(run.id)
+        for candidate in candidates:
+            if candidate.id == run.selected_candidate_id:
+                return candidate
+        raise NoCandidateError("Selected candidate was not found")
+
+    def _require_change_set(self, run_id: str) -> ProposedChangeSet:
+        change_set = self.store.get_change_set(run_id)
+        if change_set is None:
+            raise CheckValidationError("No change set exists for this run")
+        return change_set
+
+    def _require_workspace(self, run_id: str) -> GitWorkspace:
+        workspace = self._workspaces.get(run_id)
+        if workspace is None:
+            raise NotFoundError(f"Workspace for run {run_id} is not available")
+        return workspace
+
+    def _install_dependencies(self, workspace: GitWorkspace) -> list[Any]:
+        commands: list[list[str]] = [["uv", "venv", "--allow-existing", ".sandbox-venv"]]
+        if (workspace.repo / "requirements.txt").exists():
+            commands.append(
+                [
+                    "uv",
+                    "pip",
+                    "install",
+                    "--python",
+                    ".sandbox-venv/bin/python",
+                    "-r",
+                    "requirements.txt",
+                ]
+            )
+        elif (workspace.repo / "pyproject.toml").exists():
+            commands.append(
+                [
+                    "uv",
+                    "pip",
+                    "install",
+                    "--python",
+                    ".sandbox-venv/bin/python",
+                    "-e",
+                    ".",
+                ]
+            )
+        else:
+            raise CheckValidationError("No dependency manifest found")
+        return self.sandbox.prepare(workspace.repo, commands)
+
+    def _store_validation(
+        self,
+        run: MaintenanceRun,
+        phase: ValidationPhase,
+        attempt: int,
+        results: list[CheckResult],
+    ) -> None:
+        checks = [
+            {
+                "name": result.spec.name,
+                "command": result.result.command,
+                "exit_code": result.result.exit_code,
+                "ok": result.result.ok,
+            }
+            for result in results
+        ]
+        log_text = "\n\n".join(
+            f"$ {result.result.command}\nexit={result.result.exit_code}\n"
+            f"stdout:\n{result.result.stdout}\nstderr:\n{result.result.stderr}"
+            for result in results
+        )
+        log_ref = self.artifacts.write_text(run.id, f"{phase.value}-{attempt}.log", log_text)
+        status = (
+            ValidationStatus.PASSED
+            if all(result.result.ok for result in results)
+            else ValidationStatus.FAILED
+        )
+        self.store.add_validation(
+            ValidationResult(
+                id=str(uuid.uuid4()),
+                run_id=run.id,
+                phase=phase,
+                attempt=attempt,
+                status=status,
+                checks=checks,
+                started_at=run.started_at or utc_now(),
+                finished_at=utc_now(),
+                log_ref=log_ref,
+            )
+        )
+
+    def _apply_dependency_change(self, candidate: CandidateChange, workspace: GitWorkspace) -> None:
+        evidence = candidate.evidence
+        package = str(evidence.get("package", ""))
+        current = str(evidence.get("current", ""))
+        latest = str(evidence.get("latest", ""))
+        source = str(evidence.get("source", ""))
+        if not package or not current or not latest or not source:
+            raise CheckValidationError("Dependency candidate is missing upgrade details")
+        path = workspace.repo / source
+        after = path.read_text(encoding="utf-8")
+        pattern = re.compile(rf"({re.escape(package)}(?:\[[^\]]+\])?\s*==\s*){re.escape(current)}")
+        updated = pattern.sub(rf"\g<1>{latest}", after)
+        if updated == after:
+            raise CheckValidationError(
+                f"Could not update {package} from {current} to {latest} in {source}"
+            )
+        workspace.write_files({source: updated})
+
+    def _repair_bug_fix(
+        self,
+        run: MaintenanceRun,
+        candidate: CandidateChange,
+        workspace: GitWorkspace,
+        results: list[CheckResult],
+    ) -> None:
+        failure = "\n".join(
+            (result.result.stderr or result.result.stdout)[-4000:]
+            for result in results
+            if not result.result.ok
+        )
+        patch = self.model.propose_patch(
+            candidate_kind=candidate.kind.value,
+            target=candidate.target,
+            summary=candidate.summary,
+            failure_context=failure,
+            files_context=self._files_context(workspace),
+        )
+        workspace.write_files(patch.files)
+        files_changed, lines_added, lines_removed = workspace.diff_stats()
+        self.store.update_change_set(
+            run.id,
+            head_sha=workspace.current_sha(),
+            files_changed=files_changed,
+            lines_added=lines_added,
+            lines_removed=lines_removed,
+            diff_summary=workspace.diff_text()[:20_000],
+        )
+
+    @staticmethod
+    def _files_context(workspace: GitWorkspace) -> str:
+        chunks: list[str] = []
+        for path in sorted(workspace.repo.rglob("*.py")):
+            relative = path.relative_to(workspace.repo)
+            if any(
+                part in {".sandbox-venv", ".venv", "__pycache__", ".git"} for part in relative.parts
+            ):
+                continue
+            if is_protected(str(relative), (".github/", "secrets/")):
+                continue
+            try:
+                text = path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            chunks.append(f"### {relative}\n{text[:4000]}")
+            if len(chunks) >= 20:
+                break
+        return "\n\n".join(chunks)
+
+    def _commit_message(self, candidate: CandidateChange) -> str:
+        if candidate.kind is CandidateKind.DEPENDENCY_UPGRADE:
+            package = str(candidate.evidence.get("package", "dependency"))
+            latest = str(candidate.evidence.get("latest", ""))
+            message = f"fix(deps): bump {package} to {latest}"
+        else:
+            message = f"fix: address failing check {candidate.target}"
+        return message[:72]
+
+    def _pr_body(
+        self,
+        run: MaintenanceRun,
+        repo: RepositoryConnection,
+        candidate: CandidateChange,
+        change_set: ProposedChangeSet,
+    ) -> str:
+        validations = self.store.list_validations(run.id)
+        guardrails = self.store.get_guardrail_snapshot(run.id)
+        changed_files = [
+            line for line in change_set.diff_summary.splitlines() if line.startswith("+++ b/")
+        ]
+        files = [line.removeprefix("+++ b/") for line in changed_files] or ["see diff"]
+        validation_lines = [
+            f"- {v.phase.value} attempt {v.attempt}: {v.status.value}" for v in validations
+        ]
+        return "\n".join(
+            [
+                "## Summary",
+                candidate.summary,
+                "",
+                "## Why this change",
+                candidate.rationale,
+                "",
+                "## Risk",
+                candidate.risk.value,
+                "",
+                "## Changed files",
+                *[f"- `{path}`" for path in files],
+                "",
+                "## Validation",
+                *(validation_lines or ["- No validation recorded"]),
+                "",
+                "## Guardrails",
+                f"- Scope: {change_set.files_changed} files, "
+                f"{change_set.lines_added + change_set.lines_removed} lines",
+                f"- Secret scan: {guardrails.secret_scan_status.value if guardrails else 'not recorded'}",
+                f"- Protected paths: {', '.join(guardrails.protected_paths) if guardrails else 'none'}",
+                "",
+                "## Run",
+                f"- Run ID: `{run.id}`",
+                f"- Repository: `{repo.owner}/{repo.name}`",
+                "",
+                "## Human action required",
+                "This Draft PR was created by an automated maintenance agent. The agent will not",
+                "merge, enable auto-merge, mark it ready for review, or modify the upstream default",
+                "branch. A human must review and merge.",
+            ]
+        )
+
+    def _cleanup_workspace(self, run_id: str) -> None:
+        workspace = self._workspaces.pop(run_id, None)
+        if workspace is not None:
+            workspace.cleanup()
+        self.sandbox.cleanup()

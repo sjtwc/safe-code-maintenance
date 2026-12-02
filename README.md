@@ -1,0 +1,59 @@
+# Safe Code Maintenance Agent
+
+An autonomous coding agent that analyzes a repository, proposes a small maintenance change
+(dependency upgrade or localized bug fix), validates it in a Docker sandbox, and opens a GitHub
+Draft PR. It never merges, never enables auto-merge, and never writes to the upstream default
+branch.
+
+## Safety model
+
+- The bot has **read** access to the upstream repository and **write** access only to its own fork.
+- Changes are pushed to an `agent/<run-id>-*` branch in the fork.
+- The Draft PR is opened from the fork against the upstream default branch.
+- The run ends at `awaiting_human`; a human reviews and merges.
+- The GitHub adapter has no merge, auto-merge, or ready-for-review operation.
+- Repository code executes only inside a hardened Docker sandbox with no host credentials.
+
+## Install
+
+```bash
+uv sync
+docker build -t scm-agent-sandbox:dev docker/sandbox
+cp .env.example .env
+```
+
+Set `GITHUB_TOKEN`, `GITHUB_BOT_LOGIN`, `LLM_MODEL`, and `LLM_API_KEY` in `.env` or the
+environment. See `specs/001-autonomous-code-agent/quickstart.md` for the full configuration.
+
+## Usage
+
+```bash
+uv run scm-agent admin db-upgrade
+uv run scm-agent admin config-validate
+uv run scm-agent repo add owner/name --check "pytest -q" --check "ruff check ."
+uv run scm-agent run start --repo owner/name
+uv run scm-agent run status <run-id>
+uv run scm-agent run report <run-id>
+uv run scm-agent sync --run <run-id>
+```
+
+## Development
+
+```bash
+uv run ruff check .
+uv run mypy src
+uv run pytest
+uv run pytest -m docker
+```
+
+The default suite uses fake GitHub, model, and sandbox adapters. Docker-marked tests exercise the
+real sandbox. Coverage must remain at or above 80%.
+
+## Documentation
+
+- `specs/001-autonomous-code-agent/spec.md` — product requirements
+- `specs/001-autonomous-code-agent/plan.md` — architecture and constitution check
+- `specs/001-autonomous-code-agent/data-model.md` — schema and state transitions
+- `specs/001-autonomous-code-agent/contracts/` — CLI, GitHub, sandbox, and run-state contracts
+- `specs/001-autonomous-code-agent/quickstart.md` — end-to-end validation guide
+- `docs/runbook.md` — operations and incident response

@@ -1,3 +1,93 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "scm-agent"
+version = "0.1.0"
+description = "Autonomous code maintenance agent that only opens Draft PRs and never merges."
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+license = {text = "MIT"}
+authors = [{name = "Safe Code Maintenance"}]
+dependencies = [
+  "langgraph>=0.2",
+  "langchain-openai>=0.2",
+  "pydantic>=2.8",
+  "pydantic-settings>=2.4",
+  "typer>=0.12",
+  "sqlalchemy>=2.0",
+  "alembic>=1.13",
+  "pygithub>=2.4",
+  "docker>=7.0",
+  "detect-secrets>=1.5",
+  "structlog>=24.1",
+  "tenacity>=9.0",
+  "packaging>=24.0",
+  "pip-audit>=2.7",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3",
+  "pytest-cov>=5.0",
+  "pytest-asyncio>=0.24",
+  "responses>=0.25",
+  "freezegun>=1.5",
+  "ruff>=0.6",
+  "mypy>=1.11",
+  "types-requests",
+]
+
+[project.scripts]
+scm-agent = "scm_agent.cli.app:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/scm_agent"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+"src/scm_agent/cli/**" = ["B008"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_ignores = true
+ignore_missing_imports = true
+exclude = ["migrations"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+  "docker: tests that require a running Docker daemon",
+  "e2e: end-to-end tests",
+]
+
+[tool.coverage.run]
+source = ["src/scm_agent"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+exclude_lines = [
+  "pragma: no cover",
+  "if TYPE_CHECKING:",
+  "raise NotImplementedError",
+]
+
 # Commitizen configuration for Conventional Commits 1.0.0 validation.
 #
 # `cz_customize` is used instead of `cz_conventional_commits` because the
