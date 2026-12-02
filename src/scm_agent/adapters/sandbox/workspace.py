@@ -53,11 +53,11 @@ def authenticated_url(url: str, token: str | None) -> str:
 
 class GitWorkspace:
     def __init__(self, root: Path, *, run_id: str, branch_name: str) -> None:
-        self.root = root
+        self.root = root.resolve()
         self.run_id = run_id
         self.branch_name = branch_name
         self.base_sha: str | None = None
-        self.repo = root / "repo"
+        self.repo = self.root / "repo"
         self._token: str | None = None
 
     def clone(self, url: str, *, token: str | None = None, depth: int = 50) -> None:

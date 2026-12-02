@@ -201,7 +201,7 @@ fixture; confirm the model cannot exfiltrate or escape the patch boundary.
 - [X] T078 [P] Add security regression tests for token redaction, sandbox isolation, and prompt injection in `tests/security/`.
 - [X] T079 [P] Add `.github/workflows/ci.yml` with lint, type check, unit, contract, integration, Docker-marked tests, end-to-end tests, coverage gate 80%, secret scan, and commitizen.
 - [X] T080 [P] Update `README.md` and validate `quickstart.md` against the implemented commands and configuration.
-- [ ] T081 Run the full quickstart end-to-end and fix issues in `quickstart.md` and implementation.
+- [X] T081 Run the full quickstart end-to-end and fix issues in `quickstart.md` and implementation.
 - [X] T082 Enforce 80% total coverage and changed-line coverage in `pyproject.toml` and add missing tests under `tests/` until the gate passes.
 - [X] T083 Create `docs/runbook.md` covering recovery, retention/purge, rate limits, token rotation, and incident response.
 - [X] T084 Refactor `src/scm_agent/` for code quality: remove duplication appearing in three or more places, document public interfaces, and confirm no dead code or committed secrets.
@@ -327,4 +327,12 @@ Task: "Guardrail integration test in tests/integration/test_guardrails.py"
 - Stop at any checkpoint to validate the story independently.
 - Avoid vague tasks, same-file conflicts, and cross-story dependencies that break independence.
 
-- T081 requires live GitHub and model credentials; the flow is covered by the fake-host suite and the real Docker end-to-end test, and remains an operator-environment validation.
+- T081 live validation completed on 2026-12-02 against
+  `richardtwc/scm-agent-live-test` with `sjtwc` as the bot. The agent upgraded
+  `packaging==24.0` to `24.2`, opened Draft PR #1, and left the upstream `main` unchanged. The
+  human reviewer closed the PR without merging; `scm-agent sync` completed the run with outcome
+  `closed_unmerged`.
+- Live validation found and fixed four issues: fork sync required a `branch` body, relative
+  workspace roots broke the clone destination, login-shell checks hid the sandbox virtualenv, and
+  the dependency analyzer needed to select the highest same-major release when PyPI's latest is a
+  new major.
