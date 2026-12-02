@@ -64,6 +64,7 @@ The following gates apply to every change and are enforced in CI and review:
 - Accessibility checks pass the WCAG 2.1 AA baseline for user-facing changes.
 - Declared performance budgets pass, or a documented exception is approved.
 - No secrets, credentials, or sensitive data are present in code, logs, or tests.
+- All commit messages conform to the Conventional Commits 1.0.0 specification.
 
 ## Development Workflow
 
@@ -73,6 +74,14 @@ Complexity Tracking table. Reviewers MUST verify every Quality Gate and MUST blo
 violate this constitution unless an approved amendment is in place. Bug fixes follow the
 red-green-refactor cycle, and each fix links to its regression test. Merges to the main branch
 require at least one approving review and a green CI run.
+
+All commits MUST follow the Conventional Commits 1.0.0 specification using the form
+`<type>[optional scope][!]: <description>`. Permitted types are `feat`, `fix`, `docs`, `style`,
+`refactor`, `perf`, `test`, `build`, `ci`, `chore`, and `revert`. Breaking changes MUST be
+marked with `!` before the colon and MUST include a `BREAKING CHANGE:` footer describing the
+impact. Descriptions MUST be imperative, concise, and no longer than 72 characters. Commit
+messages MUST be validated automatically by a commit-msg hook or CI check, and non-conforming
+messages MUST be rejected.
 
 ## Governance
 
@@ -88,4 +97,4 @@ bump, the ratification date, and the last-amended date in ISO `YYYY-MM-DD` forma
 MUST be reviewed at every pull request and at least once per year, or after any significant
 incident, whichever comes first. Unjustified complexity or gate bypasses MUST be rejected.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-02 | **Last Amended**: 2026-12-02
+**Version**: 1.1.0 | **Ratified**: 2026-12-02 | **Last Amended**: 2026-12-02
