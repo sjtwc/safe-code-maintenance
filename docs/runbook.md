@@ -25,6 +25,22 @@ scm-agent admin recover --stale-minutes 30
 Recovery marks stale active runs failed, removes orphan sandbox containers, and deletes
 unpublished workspaces. A pushed branch or open Draft PR is left for human review.
 
+## Scheduled runs
+
+```bash
+scm-agent schedule list
+scm-agent schedule show <name-or-id>
+scm-agent batch list
+scm-agent batch show <batch-id>
+scm-agent scheduler run --poll-seconds 30
+```
+
+- A schedule creates one batch per due occurrence and one independent run per eligible repository.
+- Repositories with an active run, open Draft PR, or awaiting-human run are skipped.
+- The scheduler lease prevents duplicate scheduler instances; a second `scheduler run` exits `7`.
+- Missed occurrences run once within the one-hour grace window or are recorded as skipped.
+- Pausing or deleting a schedule does not stop an in-flight batch; cancel the batch explicitly.
+
 ## Rate limits and timeouts
 
 - GitHub rate limits are retried with backoff and `Retry-After`.

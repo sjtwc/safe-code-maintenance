@@ -47,6 +47,34 @@ uv run scm-agent run report <run-id>
 uv run scm-agent sync --run <run-id>
 ```
 
+## Scheduled multi-repository runs
+
+Repository groups and schedules are managed through the CLI:
+
+```bash
+uv run scm-agent group create nightly --repo owner/a --repo owner/b
+uv run scm-agent schedule create nightly-deps \
+  --group nightly \
+  --daily 09:00 \
+  --timezone America/New_York \
+  --goal deps
+uv run scm-agent schedule enable nightly-deps
+uv run scm-agent scheduler tick --now 2026-12-03T14:00:00Z
+uv run scm-agent batch list
+uv run scm-agent batch run <batch-id>
+uv run scm-agent batch show <batch-id>
+```
+
+For continuous scheduling, run:
+
+```bash
+uv run scm-agent scheduler run --poll-seconds 30
+```
+
+Schedules start paused, use explicit repository groups, and preserve the existing Draft-PR-only and
+human-merge guarantees. Missed occurrences, overlap, concurrency, and cancellation are recorded in
+the automation audit trail. See `docs/scheduling.md` for the operating guide.
+
 ## Development
 
 ```bash

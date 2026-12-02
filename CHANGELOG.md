@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Repository groups and recurring schedules for single-repository and multi-repository maintenance.
+- Timezone-aware daily, weekly, and custom-interval recurrence with DST handling.
+- Idempotent scheduler ticks, a scheduler lease, batch execution, failure isolation, and
+  per-repository eligibility checks.
+- Operator commands for groups, schedules, batches, and the scheduler.
+- Automation audit events, batch summaries, cancellation, and missed-occurrence handling.
+
 ## [0.1.0] - 2026-12-02
 
 ### Added
