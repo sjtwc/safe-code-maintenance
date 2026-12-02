@@ -18,9 +18,11 @@ branch.
 
 - **Live dependency upgrade** (2026-12-02): `packaging` 24.0 → 24.2, Draft PR opened from the bot
   fork, upstream `main` unchanged, human closed without merge, run completed `closed_unmerged`.
-- **Model-backed bug-fix path**: covered by fake-model tests; live model validation is the next
-  validation step.
-- **Real Docker sandbox and Draft PR flow**: covered by Docker-marked end-to-end tests.
+- **Live model-backed bug fix** (2026-12-02): `deepseek-flash` fixed a failing `pytest` check,
+  the baseline failed and post-change validation passed, the Draft PR was closed by a human, and
+  the run completed `closed_unmerged`.
+- **Fake-model and Docker coverage**: deterministic model tests and Docker-marked end-to-end tests
+  cover the remaining paths.
 
 ## Install
 

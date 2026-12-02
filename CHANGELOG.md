@@ -36,6 +36,8 @@ All notable changes to this project are documented here. The format follows
 - Live dependency upgrade validated on 2026-12-02: `packaging` 24.0 to 24.2, Draft PR opened from
   the bot fork, upstream `main` unchanged, human closed without merge, run completed
   `closed_unmerged`.
+- Live model-backed bug fix validated on 2026-12-02 with `deepseek-flash`: the baseline `pytest`
+  check failed, the model patched the failing test target, post-change validation passed, the
+  Draft PR was opened and closed by a human, and the run completed `closed_unmerged`.
 - Real Docker sandbox and full Draft PR flow are covered by the Docker/E2E suite.
-- The model-backed bug-fix path is covered by fake-model tests; live model validation is the next
-  validation step.
+- Deterministic fake-model tests cover the model adapter and prompt-injection defenses.
