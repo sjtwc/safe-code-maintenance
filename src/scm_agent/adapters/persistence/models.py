@@ -300,3 +300,222 @@ class ArtifactRow(Base):
         UniqueConstraint("run_id", "relative_path", name="ux_artifacts_run_path"),
         Index("ix_artifacts_run", "run_id"),
     )
+
+
+class RepositoryGroupRow(Base):
+    __tablename__ = "repository_groups"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    updated_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("is_active IN (0,1)", name="ck_group_active"),
+        Index("ix_groups_active", "is_active"),
+    )
+
+
+class GroupMemberRow(Base):
+    __tablename__ = "repository_group_members"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    group_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("repository_groups.id", ondelete="CASCADE"), nullable=False
+    )
+    repository_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("repository_connections.id"), nullable=False
+    )
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("group_id", "repository_id", name="ux_group_member"),
+        Index("ix_group_members_repository", "repository_id"),
+    )
+
+
+class ScheduleRow(Base):
+    __tablename__ = "schedules"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    recurrence_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    interval_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    time_of_day: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    weekday: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="UTC")
+    scope_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    repository_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("repository_connections.id"), nullable=True
+    )
+    group_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("repository_groups.id"), nullable=True
+    )
+    goal: Mapped[str] = mapped_column(String(16), nullable=False, default="auto")
+    state: Mapped[str] = mapped_column(String(16), nullable=False, default="paused")
+    next_run_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last_run_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    updated_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    deleted_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "recurrence_type IN ('daily','weekly','custom')",
+            name="ck_schedule_recurrence",
+        ),
+        CheckConstraint("scope_type IN ('repository','group')", name="ck_schedule_scope"),
+        CheckConstraint(
+            "(scope_type = 'repository' AND repository_id IS NOT NULL AND group_id IS NULL) OR "
+            "(scope_type = 'group' AND group_id IS NOT NULL AND repository_id IS NULL)",
+            name="ck_schedule_scope_target",
+        ),
+        CheckConstraint(
+            "recurrence_type <> 'custom' OR (interval_minutes IS NOT NULL AND interval_minutes >= 60)",
+            name="ck_schedule_custom_interval",
+        ),
+        CheckConstraint(
+            "recurrence_type = 'custom' OR time_of_day IS NOT NULL",
+            name="ck_schedule_time",
+        ),
+        CheckConstraint(
+            "recurrence_type <> 'weekly' OR (weekday IS NOT NULL AND weekday BETWEEN 0 AND 6)",
+            name="ck_schedule_weekday",
+        ),
+        CheckConstraint("state IN ('paused','enabled','deleted')", name="ck_schedule_state"),
+        CheckConstraint(
+            "state <> 'enabled' OR next_run_at IS NOT NULL",
+            name="ck_schedule_next_run",
+        ),
+        Index("ix_schedules_due", "state", "next_run_at"),
+        Index("ix_schedules_group", "group_id"),
+        Index("ix_schedules_repository", "repository_id"),
+    )
+
+
+class ScheduledBatchRow(Base):
+    __tablename__ = "scheduled_batches"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    schedule_id: Mapped[str] = mapped_column(String(36), ForeignKey("schedules.id"), nullable=False)
+    goal: Mapped[str] = mapped_column(String(16), nullable=False, default="auto")
+    occurrence_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    trigger: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
+    reason_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    finished_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    total_items: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    queued_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    running_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    awaiting_human_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    succeeded_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    skipped_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cancelled_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    deferred_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("trigger IN ('scheduled','manual')", name="ck_batch_trigger"),
+        CheckConstraint(
+            "status IN ('queued','running','completed','partial','failed','cancelled','skipped')",
+            name="ck_batch_status",
+        ),
+        CheckConstraint(
+            "trigger <> 'scheduled' OR occurrence_at IS NOT NULL",
+            name="ck_batch_occurrence",
+        ),
+        CheckConstraint(
+            "total_items >= 0 AND queued_count >= 0 AND running_count >= 0 "
+            "AND awaiting_human_count >= 0 AND succeeded_count >= 0 AND failed_count >= 0 "
+            "AND skipped_count >= 0 AND cancelled_count >= 0 AND deferred_count >= 0",
+            name="ck_batch_counts",
+        ),
+        Index(
+            "ux_batches_schedule_occurrence",
+            "schedule_id",
+            "occurrence_at",
+            unique=True,
+            sqlite_where=text("trigger = 'scheduled'"),
+        ),
+        Index("ix_batches_schedule_created", "schedule_id", "created_at"),
+        Index("ix_batches_status_created", "status", "created_at"),
+    )
+
+
+class BatchItemRow(Base):
+    __tablename__ = "batch_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    batch_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("scheduled_batches.id", ondelete="CASCADE"), nullable=False
+    )
+    repository_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("repository_connections.id"), nullable=False
+    )
+    run_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("runs.id"), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="queued")
+    reason_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    started_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    finished_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued','running','awaiting_human','succeeded','failed',"
+            "'skipped','cancelled','deferred')",
+            name="ck_batch_item_status",
+        ),
+        UniqueConstraint("batch_id", "repository_id", name="ux_batch_item_repository"),
+        Index("ix_batch_items_batch_status", "batch_id", "status"),
+        Index("ix_batch_items_repository_status", "repository_id", "status"),
+    )
+
+
+class AutomationAuditEventRow(Base):
+    __tablename__ = "automation_audit_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    schedule_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("schedules.id"), nullable=True
+    )
+    batch_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("scheduled_batches.id"), nullable=True
+    )
+    item_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("batch_items.id"), nullable=True
+    )
+    actor_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    actor_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    action: Mapped[str] = mapped_column(String(128), nullable=False)
+    occurred_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    details_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+
+    __table_args__ = (
+        CheckConstraint("actor_type IN ('human','system','agent')", name="ck_automation_actor"),
+        Index("ix_automation_audit_schedule", "schedule_id", "occurred_at"),
+        Index("ix_automation_audit_batch", "batch_id", "occurred_at"),
+        Index("ix_automation_audit_item", "item_id", "occurred_at"),
+    )
+
+
+class SchedulerLeaseRow(Base):
+    __tablename__ = "scheduler_leases"
+
+    lease_name: Mapped[str] = mapped_column(String(32), primary_key=True)
+    holder: Mapped[str] = mapped_column(String(255), nullable=False)
+    acquired_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    heartbeat_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    expires_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("lease_name = 'scheduler'", name="ck_lease_name"),
+        CheckConstraint("expires_at > heartbeat_at", name="ck_lease_window"),
+    )

@@ -58,6 +58,18 @@ class Settings(BaseSettings):
 
     run_timeout_seconds: int = Field(default=900, validation_alias="RUN_TIMEOUT_SECONDS")
     max_concurrent_runs: int = Field(default=4, validation_alias="SCM_MAX_CONCURRENT_RUNS")
+    scheduler_poll_seconds: int = Field(default=30, validation_alias="SCM_SCHEDULER_POLL_SECONDS")
+    scheduler_lease_ttl_seconds: int = Field(
+        default=90, validation_alias="SCM_SCHEDULER_LEASE_TTL_SECONDS"
+    )
+    schedule_grace_seconds: int = Field(default=3600, validation_alias="SCM_SCHEDULE_GRACE_SECONDS")
+    scheduler_catchup_limit: int = Field(default=24, validation_alias="SCM_SCHEDULER_CATCHUP_LIMIT")
+    max_repositories_per_batch: int = Field(
+        default=50, validation_alias="SCM_MAX_REPOSITORIES_PER_BATCH"
+    )
+    batch_time_budget_seconds: int = Field(
+        default=3600, validation_alias="SCM_BATCH_TIME_BUDGET_SECONDS"
+    )
     retention_days: int = Field(default=90, validation_alias="SCM_RETENTION_DAYS")
     artifact_retention_days: int = Field(default=30, validation_alias="SCM_ARTIFACT_RETENTION_DAYS")
     log_level: str = Field(default="INFO", validation_alias="LOG_LEVEL")
