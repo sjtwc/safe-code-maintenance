@@ -15,6 +15,16 @@ def test_settings_lists(tmp_path) -> None:
     assert settings.protected_paths == (".github/", "auth/")
 
 
+def test_scheduler_settings_defaults() -> None:
+    settings = Settings(_env_file=None)
+    assert settings.scheduler_poll_seconds == 30
+    assert settings.scheduler_lease_ttl_seconds == 90
+    assert settings.schedule_grace_seconds == 3600
+    assert settings.scheduler_catchup_limit == 24
+    assert settings.max_repositories_per_batch == 50
+    assert settings.batch_time_budget_seconds == 3600
+
+
 def test_settings_requires_credentials() -> None:
     settings = Settings(_env_file=None, github_token=None, github_bot_login=None)
     with pytest.raises(ValueError):
