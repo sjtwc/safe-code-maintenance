@@ -54,18 +54,14 @@ class DependencyAnalyzer:
             payload = self._pypi(name)
             if not payload:
                 continue
-            info = payload.get("info", {})
-            latest_raw = info.get("version") if isinstance(info, dict) else None
-            if not latest_raw:
-                continue
             try:
-                latest = Version(str(latest_raw))
                 current_version = Version(current)
             except InvalidVersion:
                 continue
-            if latest <= current_version:
-                continue
             is_security = name.lower() in vulnerable
+            latest = self._candidate_version(payload, current_version, is_security)
+            if latest is None or latest <= current_version:
+                continue
             same_major = latest.major == current_version.major
             if not same_major and not is_security:
                 continue
@@ -165,6 +161,41 @@ class DependencyAnalyzer:
             if specifier.operator in {"==", "==="}:
                 return specifier.version
         return None
+
+    @staticmethod
+    def _candidate_version(
+        payload: dict[str, Any], current: Version, is_security: bool
+    ) -> Version | None:
+        releases = payload.get("releases")
+        versions: list[Version] = []
+        if isinstance(releases, dict):
+            for raw, files in releases.items():
+                try:
+                    version = Version(str(raw))
+                except InvalidVersion:
+                    continue
+                if version.is_prerelease:
+                    continue
+                if (
+                    isinstance(files, list)
+                    and files
+                    and all(isinstance(item, dict) and item.get("yanked") for item in files)
+                ):
+                    continue
+                versions.append(version)
+        if not versions:
+            info = payload.get("info", {})
+            latest_raw = info.get("version") if isinstance(info, dict) else None
+            if not latest_raw:
+                return None
+            try:
+                versions = [Version(str(latest_raw))]
+            except InvalidVersion:
+                return None
+        if is_security:
+            return max(versions)
+        same_major = [version for version in versions if version.major == current.major]
+        return max(same_major) if same_major else None
 
     @staticmethod
     def _default_pip_audit(workspace: Path) -> set[str]:

@@ -50,3 +50,23 @@ def test_pyproject_dependency_candidate(tmp_path: Path) -> None:
     candidates = analyzer.find_candidates("run-1", tmp_path)
     assert len(candidates) == 1
     assert candidates[0].evidence["source"] == "pyproject.toml"
+
+
+def test_same_major_selected_when_latest_is_new_major(tmp_path: Path) -> None:
+    (tmp_path / "requirements.txt").write_text("packaging==24.0\n", encoding="utf-8")
+    payload = {
+        "info": {"version": "25.0"},
+        "releases": {
+            "24.0": [{"yanked": False}],
+            "24.1": [{"yanked": False}],
+            "24.2": [{"yanked": False}],
+            "25.0": [{"yanked": False}],
+        },
+    }
+    analyzer = DependencyAnalyzer(
+        pypi_fetcher=lambda name: payload,
+        pip_audit_runner=lambda workspace: set(),
+    )
+    candidates = analyzer.find_candidates("run-1", tmp_path)
+    assert len(candidates) == 1
+    assert candidates[0].evidence["latest"] == "24.2"
