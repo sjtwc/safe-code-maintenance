@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import typer
 
-from scm_agent.cli.commands.admin import admin_app
+from scm_agent.cli.commands.admin import admin_app, config_validate, db_upgrade
 from scm_agent.cli.commands.repo import repo_app
 from scm_agent.cli.commands.run import run_app
 from scm_agent.cli.commands.sync import sync
@@ -17,6 +17,13 @@ app = typer.Typer(
 app.add_typer(repo_app, name="repo")
 app.add_typer(run_app, name="run")
 app.add_typer(admin_app, name="admin")
+
+config_app = typer.Typer(help="Validate configuration.")
+config_app.command("validate")(config_validate)
+db_app = typer.Typer(help="Manage the database.")
+db_app.command("upgrade")(db_upgrade)
+app.add_typer(config_app, name="config")
+app.add_typer(db_app, name="db")
 
 
 @app.callback()
