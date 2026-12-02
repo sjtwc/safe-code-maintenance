@@ -94,7 +94,7 @@ workspaces/
 *.key
 *.p12
 *.pfx
-secrets/
+/secrets/
 
 # ---------------------------------------------------------------------------
 # Logs / temp / runtime state
