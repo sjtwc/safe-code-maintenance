@@ -19,3 +19,13 @@ def test_workspace_diff_and_push(tmp_path: Path) -> None:
     workspace.commit("fix(deps): bump demo to 2.0.0")
     workspace.push(str(fork))
     workspace.cleanup()
+
+
+def test_workspace_relative_root(tmp_path: Path, monkeypatch) -> None:
+    upstream, _fork, _base_sha = make_git_fixture(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    workspace = GitWorkspace(Path("relative/run-1"), run_id="run-1", branch_name="agent/run-1-test")
+    workspace.clone(str(upstream))
+    assert workspace.repo.is_dir()
+    assert (workspace.repo / "requirements.txt").is_file()
+    workspace.cleanup()
