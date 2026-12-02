@@ -3,8 +3,12 @@ from __future__ import annotations
 import typer
 
 from scm_agent.cli.commands.admin import admin_app, config_validate, db_upgrade
+from scm_agent.cli.commands.batch import batch_app
+from scm_agent.cli.commands.group import group_app
 from scm_agent.cli.commands.repo import repo_app
 from scm_agent.cli.commands.run import run_app
+from scm_agent.cli.commands.schedule import schedule_app
+from scm_agent.cli.commands.scheduler import scheduler_app
 from scm_agent.cli.commands.sync import sync
 from scm_agent.cli.context import AppContext
 from scm_agent.logging import configure_logging
@@ -17,6 +21,10 @@ app = typer.Typer(
 app.add_typer(repo_app, name="repo")
 app.add_typer(run_app, name="run")
 app.add_typer(admin_app, name="admin")
+app.add_typer(group_app, name="group")
+app.add_typer(schedule_app, name="schedule")
+app.add_typer(batch_app, name="batch")
+app.add_typer(scheduler_app, name="scheduler")
 
 config_app = typer.Typer(help="Validate configuration.")
 config_app.command("validate")(config_validate)

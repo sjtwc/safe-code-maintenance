@@ -104,17 +104,16 @@ class RunService:
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
-    def start(
+    def create_run(
         self,
         repo: RepositoryConnection,
         *,
         requested_by: str = "cli",
         goal: str = "auto",
+        actor_type: ActorType = ActorType.HUMAN,
     ) -> MaintenanceRun:
         if self.store.active_run_for_repository(repo.id) is not None:
             raise ConcurrentRunError("An active run already exists for this repository")
-        if not self._semaphore.acquire(blocking=False):
-            raise ConcurrentRunError("The maximum number of concurrent runs is in use")
         now = utc_now()
         run = MaintenanceRun(
             id=str(uuid.uuid4()),
@@ -127,17 +126,20 @@ class RunService:
         try:
             self.store.create_run(run)
         except IntegrityError as exc:
-            self._semaphore.release()
             raise ConcurrentRunError("An active run already exists for this repository") from exc
         self.audit.record(
             run.id,
             "run.created",
-            actor_type=ActorType.HUMAN,
+            actor_type=actor_type,
             actor_id=requested_by,
             details={"goal": goal},
         )
+        return run
+
+    def execute_run(self, run_id: str, *, goal: str = "auto") -> MaintenanceRun:
+        run = self._require_run(run_id)
         try:
-            self._graph.execute(run.id, repo.id, goal)
+            self._graph.execute(run.id, run.repository_id, goal)
         except NoCandidateError as exc:
             self.stage_abandon(run.id, exc.message)
         except GuardrailViolationError as exc:
@@ -147,9 +149,23 @@ class RunService:
         except Exception as exc:  # pragma: no cover - defensive boundary
             self.stage_fail(run.id, "internal_error", str(exc))
         finally:
-            self._semaphore.release()
             self.sandbox.cleanup()
         return self.store.get_run(run.id) or run
+
+    def start(
+        self,
+        repo: RepositoryConnection,
+        *,
+        requested_by: str = "cli",
+        goal: str = "auto",
+    ) -> MaintenanceRun:
+        if not self._semaphore.acquire(blocking=False):
+            raise ConcurrentRunError("The maximum number of concurrent runs is in use")
+        try:
+            run = self.create_run(repo, requested_by=requested_by, goal=goal)
+            return self.execute_run(run.id, goal=goal)
+        finally:
+            self._semaphore.release()
 
     def status(self, run_id: str) -> MaintenanceRun:
         return self._require_run(run_id)
