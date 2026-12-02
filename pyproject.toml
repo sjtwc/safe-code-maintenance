@@ -1,0 +1,17 @@
+# Commitizen configuration for Conventional Commits 1.0.0 validation.
+#
+# `cz_customize` is used instead of `cz_conventional_commits` because the
+# built-in schema also permits the tool-specific `bump` type, which this
+# project's constitution does not allow.
+#
+# The 72-character subject limit is enforced by `--message-length-limit 72`
+# in the pre-commit hooks and CI workflow, because Commitizen 4.20.1 ignores
+# the `message_length_limit` config value when the CLI flag is absent.
+[tool.commitizen]
+name = "cz_customize"
+
+[tool.commitizen.customize]
+schema = "<type>(<scope>): <subject>"
+example = "feat(parser): add ability to parse arrays"
+schema_pattern = "(?s)(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\\(\\S+\\))?!?: ([^\\n\\r]+)((\\n\\n.*)|(\\s*))?$"
+message_template = "{{change_type}}{% if scope %}({{scope}}){% endif %}{% if breaking %}!{% endif %}: {{message}}"
