@@ -11,7 +11,7 @@ from scm_agent.domain.errors import UnsupportedRepositoryError
 def test_configured_checks(tmp_path: Path) -> None:
     specs = CheckDiscovery().discover(tmp_path, ["pytest -q"])
     assert len(specs) == 1
-    assert specs[0].command == ["sh", "-lc", "pytest -q"]
+    assert specs[0].command == ["sh", "-c", "pytest -q"]
 
 
 def test_autodetect_pytest(tmp_path: Path) -> None:

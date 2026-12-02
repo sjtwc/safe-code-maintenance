@@ -10,7 +10,7 @@ class CheckDiscovery:
     def discover(self, workspace: Path, configured: list[str]) -> list[CheckSpec]:
         if configured:
             return [
-                CheckSpec(name=command, command=["sh", "-lc", command]) for command in configured
+                CheckSpec(name=command, command=["sh", "-c", command]) for command in configured
             ]
         specs: list[CheckSpec] = []
         pyproject = workspace / "pyproject.toml"
