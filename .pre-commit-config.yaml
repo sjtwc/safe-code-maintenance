@@ -12,3 +12,23 @@ repos:
         stages: [pre-push]
         # Overrides the manifest args; Commitizen expands the PRE_COMMIT_* vars.
         args: [--message-length-limit, "72", --rev-range, "$PRE_COMMIT_FROM_REF..$PRE_COMMIT_TO_REF"]
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --fix
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: mypy
+        name: mypy
+        entry: uv run mypy src
+        language: system
+        types: [python]
+        pass_filenames: false
