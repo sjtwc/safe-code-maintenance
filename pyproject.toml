@@ -69,6 +69,7 @@ exclude = ["migrations"]
 testpaths = ["tests"]
 addopts = "-ra"
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 markers = [
   "docker: tests that require a running Docker daemon",
   "e2e: end-to-end tests",

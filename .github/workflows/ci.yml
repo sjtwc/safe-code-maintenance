@@ -31,7 +31,16 @@ jobs:
         run: uv run mypy src
 
       - name: Secret scan
-        run: uv run detect-secrets scan src/
+        run: |
+          uv run detect-secrets scan src/ > /tmp/secrets.json
+          uv run python - <<'PY'
+          import json
+          from pathlib import Path
+
+          data = json.loads(Path("/tmp/secrets.json").read_text())
+          if data.get("results"):
+              raise SystemExit(f"Secrets detected: {sorted(data['results'])}")
+          PY
 
       - name: Tests and coverage
         run: uv run pytest --cov=src/scm_agent --cov-report=term-missing
