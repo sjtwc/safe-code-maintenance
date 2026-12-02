@@ -73,8 +73,11 @@ class GitHubRepositoryHost:
 
     def sync_fork(self, owner: str, name: str) -> None:
         try:
+            fork = self._gh.get_repo(f"{self._bot_login}/{name}")
             self._gh.requester.requestJsonAndCheck(
-                "POST", f"/repos/{self._bot_login}/{name}/merge-upstream"
+                "POST",
+                f"/repos/{self._bot_login}/{name}/merge-upstream",
+                input={"branch": str(fork.default_branch)},
             )
         except Exception as exc:
             status = getattr(exc, "status", None)

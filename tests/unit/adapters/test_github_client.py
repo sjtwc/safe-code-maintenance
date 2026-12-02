@@ -81,3 +81,31 @@ def test_urls() -> None:
     host._bot_login = "bot"  # type: ignore[attr-defined]
     assert host.clone_url("owner", "repo").endswith("owner/repo.git")
     assert host.fork_url("owner", "repo").endswith("bot/repo.git")
+
+
+class FakeRequester:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, object]] = []
+
+    def requestJsonAndCheck(self, verb: str, url: str, input: object | None = None) -> object:
+        self.calls.append((verb, url, input))
+        return {}
+
+
+class FakeGithub:
+    def __init__(self) -> None:
+        self.requester = FakeRequester()
+
+    def get_repo(self, name: str) -> object:
+        assert name == "bot/repo"
+        return SimpleNamespace(default_branch="main")
+
+
+def test_sync_fork_sends_branch_body() -> None:
+    host = GitHubRepositoryHost.__new__(GitHubRepositoryHost)
+    host._bot_login = "bot"  # type: ignore[attr-defined]
+    host._gh = FakeGithub()  # type: ignore[attr-defined]
+    host.sync_fork("owner", "repo")
+    assert host._gh.requester.calls == [  # type: ignore[attr-defined]
+        ("POST", "/repos/bot/repo/merge-upstream", {"branch": "main"})
+    ]
