@@ -5,6 +5,7 @@ Revises: 0001_initial
 Create Date: 2026-12-03
 
 """
+
 from __future__ import annotations
 
 from alembic import op
