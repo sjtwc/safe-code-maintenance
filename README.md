@@ -14,6 +14,14 @@ branch.
 - The GitHub adapter has no merge, auto-merge, or ready-for-review operation.
 - Repository code executes only inside a hardened Docker sandbox with no host credentials.
 
+## Validation status
+
+- **Live dependency upgrade** (2026-12-02): `packaging` 24.0 → 24.2, Draft PR opened from the bot
+  fork, upstream `main` unchanged, human closed without merge, run completed `closed_unmerged`.
+- **Model-backed bug-fix path**: covered by fake-model tests; live model validation is the next
+  validation step.
+- **Real Docker sandbox and Draft PR flow**: covered by Docker-marked end-to-end tests.
+
 ## Install
 
 ```bash
@@ -28,8 +36,8 @@ environment. See `specs/001-autonomous-code-agent/quickstart.md` for the full co
 ## Usage
 
 ```bash
-uv run scm-agent admin db-upgrade
-uv run scm-agent admin config-validate
+uv run scm-agent db upgrade
+uv run scm-agent config validate
 uv run scm-agent repo add owner/name --check "pytest -q" --check "ruff check ."
 uv run scm-agent run start --repo owner/name
 uv run scm-agent run status <run-id>
