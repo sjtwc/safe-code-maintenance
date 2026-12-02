@@ -17,17 +17,35 @@ from scm_agent.adapters.persistence.db import (
     init_db,
 )
 from scm_agent.adapters.persistence.repositories import SqliteStore
+from scm_agent.adapters.persistence.scheduling_store import SchedulingStore
 from scm_agent.adapters.sandbox.docker_runner import DockerSandboxRunner
 from scm_agent.adapters.sandbox.workspace import WorkspaceManager
 from scm_agent.config import Settings, get_settings
 from scm_agent.domain.errors import ConfigError, NotFoundError
 from scm_agent.domain.ports import ModelClient, RepositoryHost, SandboxRunner
 from scm_agent.services.audit_service import AuditService
+from scm_agent.services.automation_audit_service import AutomationAuditService
+from scm_agent.services.batch_executor import BatchExecutor
+from scm_agent.services.batch_service import BatchService
+from scm_agent.services.group_service import GroupService
 from scm_agent.services.guardrail_service import GuardrailService
 from scm_agent.services.recovery_service import RecoveryService
 from scm_agent.services.report_service import ReportService
 from scm_agent.services.repository_service import RepositoryService
 from scm_agent.services.run_service import RunService
+from scm_agent.services.schedule_service import ScheduleService
+from scm_agent.services.scheduler_lease import SchedulerLeaseService
+from scm_agent.services.scheduler_service import SchedulerService
+
+
+class LazyBatchExecutor:
+    """Construct the real executor only when execution is requested."""
+
+    def __init__(self, factory: Any) -> None:
+        self._factory = factory
+
+    def run_batch(self, batch_id: str) -> Any:
+        return self._factory().run_batch(batch_id)
 
 
 @dataclass
@@ -44,6 +62,13 @@ class AppContext:
     _model: ModelClient | None = field(default=None, init=False)
     _sandbox: SandboxRunner | None = field(default=None, init=False)
     _run_service: RunService | None = field(default=None, init=False)
+    _scheduling_store: SchedulingStore | None = field(default=None, init=False)
+    _automation_audit: AutomationAuditService | None = field(default=None, init=False)
+    _group_service: GroupService | None = field(default=None, init=False)
+    _schedule_service: ScheduleService | None = field(default=None, init=False)
+    _batch_service: BatchService | None = field(default=None, init=False)
+    _batch_executor: BatchExecutor | None = field(default=None, init=False)
+    _scheduler_service: SchedulerService | None = field(default=None, init=False)
 
     @classmethod
     def build(cls, **flags: Any) -> AppContext:
@@ -137,6 +162,65 @@ class AppContext:
                 ),
             )
         return self._run_service
+
+    @property
+    def scheduling_store(self) -> SchedulingStore:
+        if self._scheduling_store is None:
+            self._scheduling_store = SchedulingStore(self.session_factory)
+        return self._scheduling_store
+
+    @property
+    def automation_audit(self) -> AutomationAuditService:
+        if self._automation_audit is None:
+            self._automation_audit = AutomationAuditService(self.scheduling_store)
+        return self._automation_audit
+
+    @property
+    def group_service(self) -> GroupService:
+        if self._group_service is None:
+            self._group_service = GroupService(self.scheduling_store, self.automation_audit)
+        return self._group_service
+
+    @property
+    def schedule_service(self) -> ScheduleService:
+        if self._schedule_service is None:
+            self._schedule_service = ScheduleService(self.scheduling_store, self.automation_audit)
+        return self._schedule_service
+
+    @property
+    def batch_service(self) -> BatchService:
+        if self._batch_service is None:
+            self._batch_service = BatchService(self.scheduling_store, self.automation_audit)
+        return self._batch_service
+
+    @property
+    def batch_executor(self) -> BatchExecutor:
+        if self._batch_executor is None:
+            self._batch_executor = BatchExecutor(
+                store=self.scheduling_store,
+                batch_service=self.batch_service,
+                run_service=self.run_service,
+                settings=self.settings,
+                audit=self.automation_audit,
+            )
+        return self._batch_executor
+
+    @property
+    def scheduler_service(self) -> SchedulerService:
+        if self._scheduler_service is None:
+            self._scheduler_service = SchedulerService(
+                store=self.scheduling_store,
+                schedules=self.schedule_service,
+                batches=self.batch_service,
+                executor=LazyBatchExecutor(lambda: self.batch_executor),
+                settings=self.settings,
+                audit=self.automation_audit,
+                lease=SchedulerLeaseService(
+                    self.scheduling_store,
+                    ttl_seconds=self.settings.scheduler_lease_ttl_seconds,
+                ),
+            )
+        return self._scheduler_service
 
     @property
     def recovery_service(self) -> RecoveryService:
