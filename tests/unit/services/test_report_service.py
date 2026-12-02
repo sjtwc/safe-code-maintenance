@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+import uuid
+
+from scm_agent.adapters.persistence.repositories import SqliteStore
+from scm_agent.domain.enums import (
+    ActorType,
+    CandidateKind,
+    GuardrailStatus,
+    PullRequestState,
+    RiskLevel,
+    ValidationPhase,
+    ValidationStatus,
+)
+from scm_agent.domain.models import (
+    CandidateChange,
+    DecisionAction,
+    DraftPullRequest,
+    GuardrailPolicy,
+    HumanDecision,
+    MaintenanceRun,
+    ProposedChangeSet,
+    RepositoryConnection,
+    ValidationResult,
+    utc_now,
+)
+from scm_agent.services.report_service import ReportService
+
+
+def _seed(store: SqliteStore) -> tuple[RepositoryConnection, MaintenanceRun]:
+    now = utc_now()
+    repo = RepositoryConnection(
+        id=str(uuid.uuid4()),
+        owner="acme",
+        name="demo",
+        default_branch="main",
+        bot_fork_owner="bot",
+        created_at=now,
+        updated_at=now,
+    )
+    store.add_repository(repo)
+    run = MaintenanceRun(
+        id=str(uuid.uuid4()),
+        repository_id=repo.id,
+        requested_by="tester",
+        base_branch="main",
+        created_at=now,
+        updated_at=now,
+        branch_name="agent/run-test",
+    )
+    store.create_run(run)
+    return repo, run
+
+
+def test_report_build_and_render(store: SqliteStore) -> None:
+    repo, run = _seed(store)
+    candidate = CandidateChange(
+        id=str(uuid.uuid4()),
+        run_id=run.id,
+        kind=CandidateKind.DEPENDENCY_UPGRADE,
+        target="demo==2.0.0",
+        summary="Upgrade demo",
+        rationale="Newer release",
+        confidence=0.8,
+        risk=RiskLevel.LOW,
+        selected=True,
+        created_at=utc_now(),
+    )
+    store.add_candidate(candidate)
+    store.select_candidate(run.id, candidate.id)
+    store.add_change_set(
+        ProposedChangeSet(
+            id=str(uuid.uuid4()),
+            run_id=run.id,
+            branch_name="agent/run-test",
+            base_sha="a" * 40,
+            head_sha="b" * 40,
+            files_changed=1,
+            lines_added=1,
+            lines_removed=1,
+            diff_summary="diff",
+            created_at=utc_now(),
+        )
+    )
+    store.add_validation(
+        ValidationResult(
+            id=str(uuid.uuid4()),
+            run_id=run.id,
+            phase=ValidationPhase.BASELINE,
+            attempt=0,
+            status=ValidationStatus.PASSED,
+            checks=[{"name": "pytest", "ok": True}],
+            started_at=utc_now(),
+            finished_at=utc_now(),
+        )
+    )
+    store.add_guardrail_snapshot(
+        GuardrailPolicy(
+            id=str(uuid.uuid4()),
+            run_id=run.id,
+            max_files=10,
+            max_lines=300,
+            allowed_kinds=["dependency_upgrade"],
+            protected_paths=[".github/"],
+            secret_scan_status=GuardrailStatus.PASSED,
+            created_at=utc_now(),
+        )
+    )
+    store.upsert_pull_request(
+        DraftPullRequest(
+            id=str(uuid.uuid4()),
+            run_id=run.id,
+            repository_id=repo.id,
+            number=7,
+            url="https://example.test/pull/7",
+            head_ref="bot:agent/run-test",
+            base_ref="main",
+            state=PullRequestState.DRAFT,
+            is_draft=True,
+            created_at=utc_now(),
+            updated_at=utc_now(),
+        )
+    )
+    store.add_human_decision(
+        HumanDecision(
+            id=str(uuid.uuid4()),
+            run_id=run.id,
+            pr_number=7,
+            reviewer="alice",
+            action=DecisionAction.APPROVED,
+            decided_at=utc_now(),
+            recorded_at=utc_now(),
+        )
+    )
+    store.add_audit_event(run.id, ActorType.AGENT, "agent", "run.created", {})
+
+    report = ReportService(store).build(run.id)
+    assert report["run"]["id"] == run.id
+    assert report["candidates"][0]["selected"] is True
+    assert report["pull_request"]["number"] == 7
+    markdown = ReportService(store).render_markdown(report)
+    assert "## Candidates" in markdown
+    assert "Upgrade demo" in markdown
+    assert "https://example.test/pull/7" in markdown
+    assert ReportService.to_json(report).startswith("{")
