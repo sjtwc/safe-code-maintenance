@@ -146,6 +146,9 @@ class GuardrailPolicy(BaseModel):
     run_id: str
     max_files: int = Field(gt=0)
     max_lines: int = Field(gt=0)
+    max_lockfile_packages: int | None = Field(default=None, gt=0)
+    max_lockfile_lines: int | None = Field(default=None, gt=0)
+    max_lockfile_size_mb: int | None = Field(default=None, gt=0)
     allowed_kinds: list[str]
     protected_paths: list[str]
     secret_scan_status: GuardrailStatus = GuardrailStatus.PASSED

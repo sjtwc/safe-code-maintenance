@@ -73,6 +73,8 @@ validation and external schedulers.
 - Overlapping occurrences of the same schedule are skipped.
 - The Draft-PR-only and human-merge guarantees are unchanged.
 - A scheduled item is never merged by the agent.
+- Lockfile-aware dependency upgrades use the same detection, guardrails, validation, and evidence
+  path as manual runs. See `docs/lockfile-upgrades.md` for supported setups and failure codes.
 
 ## Time zones and DST
 

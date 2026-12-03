@@ -143,3 +143,74 @@ def test_report_build_and_render(store: SqliteStore) -> None:
     assert "Upgrade demo" in markdown
     assert "https://example.test/pull/7" in markdown
     assert ReportService.to_json(report).startswith("{")
+
+
+def test_report_includes_dependency_evidence(store: SqliteStore) -> None:
+    from scm_agent.adapters.persistence.dependency_store import DependencyStore
+    from scm_agent.domain.dependencies import DependencyChange, DependencySnapshot
+    from scm_agent.domain.enums import (
+        ChangeReason,
+        ChurnClass,
+        DependencyKind,
+        DependencyManager,
+        UpgradeOutcome,
+    )
+
+    _repo, run = _seed(store)
+    candidate = CandidateChange(
+        id=str(uuid.uuid4()),
+        run_id=run.id,
+        kind=CandidateKind.DEPENDENCY_UPGRADE,
+        target="requests==2.32.0",
+        summary="Upgrade requests",
+        rationale="Newer release",
+        confidence=0.8,
+        risk=RiskLevel.LOW,
+        selected=True,
+        created_at=utc_now(),
+    )
+    store.add_candidate(candidate)
+    dependencies = DependencyStore(store.factory)
+    snapshot = DependencySnapshot(
+        id=str(uuid.uuid4()),
+        run_id=run.id,
+        candidate_id=candidate.id,
+        manager=DependencyManager.UV,
+        tool_version="uv 0.9.0",
+        lockfile_format_version="1",
+        manifest_path="pyproject.toml",
+        lockfile_path="uv.lock",
+        package_count=2,
+        before_graph={"packages": []},
+        after_graph={"packages": []},
+        created_at=utc_now(),
+    )
+    dependencies.add_snapshot(snapshot)
+    dependencies.add_changes(
+        [
+            DependencyChange(
+                id=str(uuid.uuid4()),
+                snapshot_id=snapshot.id,
+                package="requests",
+                kind=DependencyKind.DIRECT,
+                old_version="2.31.0",
+                new_version="2.32.0",
+                source="registry",
+                reason=ChangeReason.OUTDATED,
+                risk=RiskLevel.LOW,
+                chain=["requests"],
+                churn_class=ChurnClass.TARGET,
+                outcome=UpgradeOutcome.SELECTED,
+                created_at=utc_now(),
+            )
+        ]
+    )
+
+    service = ReportService(store, dependency_store=dependencies)
+    report = service.build(run.id)
+    assert report["dependency_snapshot"]["manager"] == "uv"
+    assert report["dependency_changes"][0]["package"] == "requests"
+    markdown = service.render_markdown(report)
+    assert "## Dependency evidence" in markdown
+    assert "requests 2.31.0 -> 2.32.0" in markdown
+    assert "chain=requests" in markdown

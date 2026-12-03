@@ -35,6 +35,7 @@ def _build_service(
     settings_overrides: dict[str, object] | None = None,
     requirements: str = "demo==1.0.0\n",
     sandbox: object | None = None,
+    dependency_service: object | None = None,
 ) -> tuple[RunService, SqliteStore, LocalRepositoryHost, Path, Path, str]:
     upstream, fork, base_sha = make_git_fixture(tmp_path, requirements)
     values: dict[str, object] = {
@@ -70,6 +71,7 @@ def _build_service(
         audit=audit,
         guardrails=guardrails,
         dependency_analyzer=dependency_analyzer or FakeDependencyAnalyzer(),  # type: ignore[arg-type]
+        dependency_service=dependency_service,  # type: ignore[arg-type]
     )
     service._test_repo = repo  # type: ignore[attr-defined]
     return service, store, host, upstream, fork, base_sha

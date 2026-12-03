@@ -25,6 +25,7 @@ dependencies = [
   "tenacity>=9.0",
   "packaging>=24.0",
   "pip-audit>=2.7",
+  "tomlkit>=0.15.3",
 ]
 
 [project.optional-dependencies]
@@ -67,6 +68,7 @@ exclude = ["migrations"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+norecursedirs = ["tests/fixtures/lockfiles"]
 addopts = "-ra"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

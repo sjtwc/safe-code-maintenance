@@ -16,6 +16,7 @@ from scm_agent.adapters.persistence.db import (
     create_session_factory,
     init_db,
 )
+from scm_agent.adapters.persistence.dependency_store import DependencyStore
 from scm_agent.adapters.persistence.repositories import SqliteStore
 from scm_agent.adapters.persistence.scheduling_store import SchedulingStore
 from scm_agent.adapters.sandbox.docker_runner import DockerSandboxRunner
@@ -69,6 +70,7 @@ class AppContext:
     _batch_service: BatchService | None = field(default=None, init=False)
     _batch_executor: BatchExecutor | None = field(default=None, init=False)
     _scheduler_service: SchedulerService | None = field(default=None, init=False)
+    _dependency_store: DependencyStore | None = field(default=None, init=False)
 
     @classmethod
     def build(cls, **flags: Any) -> AppContext:
@@ -133,8 +135,14 @@ class AppContext:
         return AuditService(self.store)
 
     @property
+    def dependency_store(self) -> DependencyStore:
+        if self._dependency_store is None:
+            self._dependency_store = DependencyStore(self.session_factory)
+        return self._dependency_store
+
+    @property
     def guardrails(self) -> GuardrailService:
-        return GuardrailService(self.store, self.settings)
+        return GuardrailService(self.store, self.settings, dependency_store=self.dependency_store)
 
     @property
     def artifacts(self) -> LocalArtifactStore:
@@ -157,6 +165,7 @@ class AppContext:
                 workspace_manager=WorkspaceManager(self.workspace_root),
                 audit=self.audit,
                 guardrails=self.guardrails,
+                dependency_store=self.dependency_store,
                 progress=(
                     None if self.json_output else lambda message: print(message, file=sys.stderr)
                 ),
@@ -228,7 +237,7 @@ class AppContext:
 
     @property
     def report_service(self) -> ReportService:
-        return ReportService(self.store)
+        return ReportService(self.store, dependency_store=self.dependency_store)
 
     def cancel_run(self, run_id: str) -> Any:
         from scm_agent.domain.enums import TERMINAL_RUN_STATUSES, RunStatus

@@ -3,21 +3,29 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from scm_agent.adapters.persistence.dependency_store import DependencyStore
 from scm_agent.adapters.persistence.repositories import SqliteStore
 
 
 class ReportService:
-    def __init__(self, store: SqliteStore) -> None:
+    def __init__(self, store: SqliteStore, dependency_store: DependencyStore | None = None) -> None:
         self._store = store
+        self._dependencies = dependency_store
 
     def build(self, run_id: str) -> dict[str, Any]:
         run = self._store.get_run(run_id)
         if run is None:
             return {}
         repo = self._store.get_repository(run.repository_id)
+        snapshot = self._dependencies.get_snapshot(run_id) if self._dependencies else None
+        changes = (
+            self._dependencies.list_changes(snapshot.id) if self._dependencies and snapshot else []
+        )
         return {
             "run": run.model_dump(mode="json"),
             "repository": repo.model_dump(mode="json") if repo else None,
+            "dependency_snapshot": (snapshot.model_dump(mode="json") if snapshot else None),
+            "dependency_changes": [change.model_dump(mode="json") for change in changes],
             "candidates": [
                 candidate.model_dump(mode="json")
                 for candidate in self._store.list_candidates(run_id)
@@ -94,6 +102,28 @@ class ReportService:
             )
         else:
             lines.append("- Not evaluated")
+        snapshot = report.get("dependency_snapshot")
+        changes = report.get("dependency_changes") or []
+        if snapshot:
+            lines.extend(
+                [
+                    "",
+                    "## Dependency evidence",
+                    f"- Manager: {snapshot.get('manager')}",
+                    f"- Tool version: {snapshot.get('tool_version')}",
+                    f"- Lockfile format: {snapshot.get('lockfile_format_version')}",
+                    f"- Packages: {snapshot.get('package_count')}",
+                ]
+            )
+            if changes:
+                lines.append("- Changes:")
+                for change in changes:
+                    chain = " -> ".join(change.get("chain") or [])
+                    lines.append(
+                        f"  - {change.get('package')} {change.get('old_version') or 'new'}"
+                        f" -> {change.get('new_version') or 'removed'} "
+                        f"[{change.get('churn_class')}]" + (f" chain={chain}" if chain else "")
+                    )
         lines.extend(["", "## Human decisions"])
         for decision in report.get("decisions", []):
             lines.append(

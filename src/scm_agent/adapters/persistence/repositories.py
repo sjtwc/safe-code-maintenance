@@ -56,6 +56,12 @@ class SqliteStore:
     def __init__(self, session_factory: SessionFactory) -> None:
         self._factory = session_factory
 
+    @property
+    def factory(self) -> SessionFactory:
+        """Expose the session factory so sibling stores share one database."""
+
+        return self._factory
+
     # ------------------------------------------------------------------
     # Repositories
     # ------------------------------------------------------------------
@@ -391,6 +397,9 @@ class SqliteStore:
                     policy_json=policy.model_dump_json(),
                     max_files=policy.max_files,
                     max_lines=policy.max_lines,
+                    max_lockfile_packages=policy.max_lockfile_packages,
+                    max_lockfile_lines=policy.max_lockfile_lines,
+                    max_lockfile_size_mb=policy.max_lockfile_size_mb,
                     allowed_kinds_json=json.dumps(policy.allowed_kinds),
                     protected_paths_json=json.dumps(policy.protected_paths),
                     secret_scan_status=policy.secret_scan_status.value,
@@ -411,6 +420,9 @@ class SqliteStore:
                 run_id=row.run_id,
                 max_files=row.max_files,
                 max_lines=row.max_lines,
+                max_lockfile_packages=row.max_lockfile_packages,
+                max_lockfile_lines=row.max_lockfile_lines,
+                max_lockfile_size_mb=row.max_lockfile_size_mb,
                 allowed_kinds=json.loads(row.allowed_kinds_json),
                 protected_paths=json.loads(row.protected_paths_json),
                 secret_scan_status=GuardrailStatus(row.secret_scan_status),
