@@ -84,6 +84,22 @@ before/after evidence in the run report. Pipenv, conda, requirements-with-hashes
 setups are reported as unsupported. See `docs/lockfile-upgrades.md` for supported setups,
 configuration, failure codes, and safety policy.
 
+## Dry-run analysis mode
+
+Analyze a repository without creating any remote state:
+
+```bash
+uv run scm-agent run start --repo owner/name --goal deps --mode dry_run
+uv run scm-agent run report <run-id>
+```
+
+Dry-run uses the same analysis, candidate selection, guardrails, secret scanning, lockfile
+handling, and sandbox validation as a real run, then stops before delivery. It creates no branch,
+commit, push, fork, Draft PR, review, or upstream change, and works with read-only credentials. The
+report includes the proposed diff, risk, validation, guardrails, duration, and a clearly labelled
+Draft PR preview. Dry-run is also available for schedules and multi-repository batches. See
+`docs/dry-run.md` for outcomes, cleanup, and failure codes.
+
 ## Development
 
 ```bash

@@ -11,7 +11,7 @@ from scm_agent.adapters.persistence.db import (
 from scm_agent.adapters.persistence.repositories import SqliteStore
 from scm_agent.adapters.persistence.scheduling_store import SchedulingStore
 from scm_agent.config import Settings
-from scm_agent.domain.enums import ActorType, RunStatus
+from scm_agent.domain.enums import ActorType, DryRunOutcome, RunMode, RunStatus
 from scm_agent.domain.models import (
     MaintenanceRun,
     RepositoryConnection,
@@ -47,11 +47,13 @@ class FakeRunService:
         requested_by: str = "cli",
         goal: str = "auto",
         actor_type: ActorType = ActorType.HUMAN,
+        mode: RunMode = RunMode.REAL,
     ) -> MaintenanceRun:
         now = utc_now()
         run = MaintenanceRun(
             id=str(uuid.uuid4()),
             repository_id=repo.id,
+            mode=mode,
             requested_by=requested_by,
             base_branch=repo.default_branch,
             created_at=now,
@@ -74,13 +76,14 @@ class FakeRunService:
             status, error_code, error_message = outcome
         else:
             status = outcome
-        updated = run.model_copy(
-            update={
-                "status": status,
-                "error_code": error_code,
-                "error_message": error_message,
-            }
-        )
+        updates: dict[str, object] = {
+            "status": status,
+            "error_code": error_code,
+            "error_message": error_message,
+        }
+        if run.mode is RunMode.DRY_RUN and status is RunStatus.COMPLETED:
+            updates["analysis_outcome"] = DryRunOutcome.ANALYSIS_COMPLETED
+        updated = run.model_copy(update=updates)
         self.runs[run_id] = updated
         self.calls.append(("execute_run", repo_id))
         if self._store is not None:
@@ -178,6 +181,7 @@ def make_due_schedule(
     time_of_day: str = "09:00",
     timezone: str = "UTC",
     next_run_at: str = "2026-12-03T09:00:00Z",
+    mode: RunMode = RunMode.REAL,
 ):
     schedules = context["schedules"]
     scheduling = context["scheduling"]
@@ -192,5 +196,6 @@ def make_due_schedule(
         group_id=group_id,
         time_of_day=time_of_day if recurrence_type is not RecurrenceType.CUSTOM else None,
         timezone=timezone,
+        mode=mode,
     )
     return scheduling.update_schedule(schedule.id, state="enabled", next_run_at=next_run_at)

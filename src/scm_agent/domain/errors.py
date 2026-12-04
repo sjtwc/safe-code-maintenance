@@ -186,3 +186,7 @@ class ConstraintChangeRequiredError(PolicyError):
 
 class ValidationBlockedError(CheckValidationError):
     code = "validation_blocked"
+
+
+class DryRunViolationError(PolicyError):
+    code = "dry_run_violation"

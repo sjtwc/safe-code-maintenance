@@ -26,10 +26,24 @@ class RecoveryService:
         )
         run_ids = self._store.mark_stale_runs_failed(cutoff)
         for run_id in run_ids:
+            run = self._store.get_run(run_id)
+            action = (
+                "dry_run.interrupted"
+                if run is not None and run.mode.value == "dry_run"
+                else "recovery.stale_run_failed"
+            )
             self._audit.record(
                 run_id,
-                "recovery.stale_run_failed",
-                details={"stale_before": cutoff},
+                action,
+                details={
+                    "stale_before": cutoff,
+                    "analysis_outcome": (
+                        run.analysis_outcome.value
+                        if run is not None and run.analysis_outcome
+                        else None
+                    ),
+                    "remote_side_effects": False,
+                },
             )
             path = self._workspace_root / run_id
             if path.exists():

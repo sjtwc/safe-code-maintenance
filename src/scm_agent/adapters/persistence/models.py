@@ -49,6 +49,8 @@ class RunRow(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     outcome: Mapped[str | None] = mapped_column(String(32), nullable=True)
     trigger: Mapped[str] = mapped_column(String(32), nullable=False, default="manual")
+    mode: Mapped[str] = mapped_column(String(16), nullable=False, default="real")
+    analysis_outcome: Mapped[str | None] = mapped_column(String(40), nullable=True)
     requested_by: Mapped[str] = mapped_column(String(255), nullable=False)
     base_branch: Mapped[str] = mapped_column(String(255), nullable=False)
     base_sha: Mapped[str | None] = mapped_column(String(40), nullable=True)
@@ -75,6 +77,13 @@ class RunRow(Base):
         ),
         CheckConstraint("outcome IS NULL OR status = 'completed'", name="ck_run_outcome_completed"),
         CheckConstraint("attempt >= 0", name="ck_run_attempt"),
+        CheckConstraint("mode IN ('real','dry_run')", name="ck_run_mode"),
+        CheckConstraint(
+            "analysis_outcome IS NULL OR analysis_outcome IN ("
+            "'analysis_completed','no_candidate','validation_failed','guardrail_blocked',"
+            "'unsupported_repository','execution_error','interrupted')",
+            name="ck_run_analysis_outcome",
+        ),
         CheckConstraint("branch_name IS NULL OR branch_name LIKE 'agent/%'", name="ck_run_branch"),
         Index(
             "ux_runs_active_repo",
@@ -370,6 +379,7 @@ class ScheduleRow(Base):
         String(36), ForeignKey("repository_groups.id"), nullable=True
     )
     goal: Mapped[str] = mapped_column(String(16), nullable=False, default="auto")
+    mode: Mapped[str] = mapped_column(String(16), nullable=False, default="real")
     state: Mapped[str] = mapped_column(String(16), nullable=False, default="paused")
     next_run_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
     last_run_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
@@ -401,6 +411,7 @@ class ScheduleRow(Base):
             "recurrence_type <> 'weekly' OR (weekday IS NOT NULL AND weekday BETWEEN 0 AND 6)",
             name="ck_schedule_weekday",
         ),
+        CheckConstraint("mode IN ('real','dry_run')", name="ck_schedule_mode"),
         CheckConstraint("state IN ('paused','enabled','deleted')", name="ck_schedule_state"),
         CheckConstraint(
             "state <> 'enabled' OR next_run_at IS NOT NULL",
@@ -418,6 +429,7 @@ class ScheduledBatchRow(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     schedule_id: Mapped[str] = mapped_column(String(36), ForeignKey("schedules.id"), nullable=False)
     goal: Mapped[str] = mapped_column(String(16), nullable=False, default="auto")
+    mode: Mapped[str] = mapped_column(String(16), nullable=False, default="real")
     occurrence_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
     trigger: Mapped[str] = mapped_column(String(16), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
@@ -430,6 +442,9 @@ class ScheduledBatchRow(Base):
     running_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     awaiting_human_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     succeeded_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    analyzed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    no_candidate_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    guardrail_blocked_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     failed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     skipped_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     cancelled_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -438,6 +453,7 @@ class ScheduledBatchRow(Base):
 
     __table_args__ = (
         CheckConstraint("trigger IN ('scheduled','manual')", name="ck_batch_trigger"),
+        CheckConstraint("mode IN ('real','dry_run')", name="ck_batch_mode"),
         CheckConstraint(
             "status IN ('queued','running','completed','partial','failed','cancelled','skipped')",
             name="ck_batch_status",
@@ -449,6 +465,8 @@ class ScheduledBatchRow(Base):
         CheckConstraint(
             "total_items >= 0 AND queued_count >= 0 AND running_count >= 0 "
             "AND awaiting_human_count >= 0 AND succeeded_count >= 0 AND failed_count >= 0 "
+            "AND analyzed_count >= 0 AND no_candidate_count >= 0 "
+            "AND guardrail_blocked_count >= 0 "
             "AND skipped_count >= 0 AND cancelled_count >= 0 AND deferred_count >= 0",
             name="ck_batch_counts",
         ),
@@ -621,4 +639,28 @@ class DependencyChangeRow(Base):
         ),
         Index("ix_dependency_changes_snapshot", "snapshot_id"),
         Index("ix_dependency_changes_package", "package"),
+    )
+
+
+class DryRunReportRow(Base):
+    __tablename__ = "dry_run_reports"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    run_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    outcome: Mapped[str] = mapped_column(String(40), nullable=False)
+    duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    delivery_preview_json: Mapped[str] = mapped_column(Text, nullable=False)
+    report_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("duration_seconds >= 0", name="ck_dry_run_duration"),
+        CheckConstraint(
+            "outcome IN ('analysis_completed','no_candidate','validation_failed',"
+            "'guardrail_blocked','unsupported_repository','execution_error','interrupted')",
+            name="ck_dry_run_outcome",
+        ),
+        Index("ix_dry_run_reports_created", "created_at"),
     )

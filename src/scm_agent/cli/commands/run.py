@@ -6,7 +6,7 @@ import typer
 
 from scm_agent.cli.context import AppContext
 from scm_agent.cli.output import emit, fail, run_status_label
-from scm_agent.domain.enums import RunStatus
+from scm_agent.domain.enums import RunMode, RunStatus
 
 
 def _ctx(ctx: typer.Context) -> AppContext:
@@ -40,15 +40,21 @@ def start(
     ctx: typer.Context,
     repo: str = typer.Option(..., "--repo", help="owner/name"),
     goal: str = typer.Option("auto", "--goal", help="auto, deps, or bug"),
+    mode: str = typer.Option("real", "--mode", help="real or dry_run"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Alias for --mode dry_run"),
 ) -> None:
     app = _ctx(ctx)
+    try:
+        run_mode = RunMode.DRY_RUN if dry_run else RunMode(mode)
+    except ValueError:
+        raise typer.BadParameter("--mode must be 'real' or 'dry_run'") from None
     owner, name = _split(repo)
     record = app.repository_service.get(owner, name)
     if record is None:
         typer.echo(f"Repository {owner}/{name} is not registered", err=True)
         raise typer.Exit(3)
     try:
-        run = app.run_service.start(record, goal=goal)
+        run = app.run_service.start(record, goal=goal, mode=run_mode)
     except Exception as exc:
         if hasattr(exc, "to_dict"):
             fail(exc)  # type: ignore[arg-type]
@@ -58,6 +64,8 @@ def start(
     payload = {
         "run_id": run.id,
         "status": run.status.value,
+        "mode": run.mode.value,
+        "analysis_outcome": run.analysis_outcome.value if run.analysis_outcome else None,
         "outcome": run.outcome.value if run.outcome else None,
         "branch": run.branch_name,
         "pr_url": pr.url if pr else None,
@@ -65,7 +73,10 @@ def start(
     }
     emit(payload, as_json=app.json_output)
     if not app.json_output:
+        typer.echo(f"Mode: {run.mode.value}")
         typer.echo(f"Status: {run_status_label(run.status.value)}")
+        if run.analysis_outcome:
+            typer.echo(f"Analysis outcome: {run.analysis_outcome.value}")
         if pr:
             typer.echo(f"Draft PR: {pr.url}")
         if run.error_message:
@@ -84,6 +95,8 @@ def status(ctx: typer.Context, run_id: str = typer.Argument(...)) -> None:
     payload = {
         "run_id": run.id,
         "status": run.status.value,
+        "mode": run.mode.value,
+        "analysis_outcome": run.analysis_outcome.value if run.analysis_outcome else None,
         "outcome": run.outcome.value if run.outcome else None,
         "branch": run.branch_name,
         "pr_url": pr.url if pr else None,
@@ -95,7 +108,10 @@ def status(ctx: typer.Context, run_id: str = typer.Argument(...)) -> None:
     emit(payload, as_json=app.json_output)
     if not app.json_output:
         typer.echo(f"Run: {run.id}")
+        typer.echo(f"Mode: {run.mode.value}")
         typer.echo(f"Status: {run_status_label(run.status.value)}")
+        if run.analysis_outcome:
+            typer.echo(f"Analysis outcome: {run.analysis_outcome.value}")
         typer.echo(f"Outcome: {run.outcome.value if run.outcome else 'pending'}")
         typer.echo(f"Branch: {run.branch_name or 'n/a'}")
         typer.echo(f"Draft PR: {pr.url if pr else 'not created'}")
@@ -125,6 +141,8 @@ def list_runs(
             {
                 "run_id": run.id,
                 "status": run.status.value,
+                "mode": run.mode.value,
+                "analysis_outcome": (run.analysis_outcome.value if run.analysis_outcome else None),
                 "outcome": run.outcome.value if run.outcome else None,
                 "created_at": run.created_at,
                 "branch": run.branch_name,

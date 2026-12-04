@@ -114,3 +114,18 @@ class UpgradeOutcome(StrEnum):
     REJECTED_SOURCE_CHANGE = "rejected_source_change"
     REJECTED_TARGET_MISMATCH = "rejected_target_mismatch"
     REJECTED_VALIDATION = "rejected_validation"
+
+
+class RunMode(StrEnum):
+    REAL = "real"
+    DRY_RUN = "dry_run"
+
+
+class DryRunOutcome(StrEnum):
+    ANALYSIS_COMPLETED = "analysis_completed"
+    NO_CANDIDATE = "no_candidate"
+    VALIDATION_FAILED = "validation_failed"
+    GUARDRAIL_BLOCKED = "guardrail_blocked"
+    UNSUPPORTED_REPOSITORY = "unsupported_repository"
+    EXECUTION_ERROR = "execution_error"
+    INTERRUPTED = "interrupted"

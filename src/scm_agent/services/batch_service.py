@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 
 from scm_agent.adapters.persistence.scheduling_store import SchedulingStore
+from scm_agent.domain.enums import RunMode
 from scm_agent.domain.errors import NotFoundError
 from scm_agent.domain.models import utc_now
 from scm_agent.domain.scheduling import (
@@ -30,6 +31,7 @@ class BatchService:
         trigger: BatchTrigger,
         occurrence_at: str | None = None,
         goal: str | None = None,
+        mode: RunMode | None = None,
     ) -> ScheduledBatch:
         now = utc_now()
         unique_ids = list(dict.fromkeys(repository_ids))
@@ -37,6 +39,7 @@ class BatchService:
             id=str(uuid.uuid4()),
             schedule_id=schedule.id,
             goal=goal or schedule.goal,
+            mode=mode or schedule.mode,
             occurrence_at=occurrence_at,
             trigger=trigger,
             status=BatchStatus.QUEUED,
@@ -63,6 +66,7 @@ class BatchService:
                 "trigger": trigger.value,
                 "total_items": len(unique_ids),
                 "occurrence_at": occurrence_at,
+                "mode": (mode or schedule.mode).value,
             },
         )
         return batch
@@ -80,6 +84,7 @@ class BatchService:
             id=str(uuid.uuid4()),
             schedule_id=schedule.id,
             goal=schedule.goal,
+            mode=schedule.mode,
             occurrence_at=occurrence_at,
             trigger=BatchTrigger.SCHEDULED,
             status=BatchStatus.SKIPPED,
@@ -178,12 +183,32 @@ class BatchService:
                 status = BatchStatus.COMPLETED
             else:
                 status = BatchStatus.PARTIAL
+        items = self._store.list_items(batch_id)
+        analyzed = 0
+        no_candidate = 0
+        guardrail_blocked = 0
+        if batch.mode is RunMode.DRY_RUN:
+            analyzed = sum(1 for item in items if item.status is BatchItemStatus.SUCCEEDED)
+            no_candidate = sum(
+                1
+                for item in items
+                if item.status is BatchItemStatus.SKIPPED and item.reason_code == "no_candidate"
+            )
+            guardrail_blocked = sum(
+                1
+                for item in items
+                if item.status is BatchItemStatus.SKIPPED
+                and item.reason_code == "guardrail_blocked"
+            )
         fields: dict[str, object] = {
             "total_items": total,
             "queued_count": counts.get(BatchItemStatus.QUEUED.value, 0),
             "running_count": counts.get(BatchItemStatus.RUNNING.value, 0),
             "awaiting_human_count": counts.get(BatchItemStatus.AWAITING_HUMAN.value, 0),
             "succeeded_count": counts.get(BatchItemStatus.SUCCEEDED.value, 0),
+            "analyzed_count": analyzed,
+            "no_candidate_count": no_candidate,
+            "guardrail_blocked_count": guardrail_blocked,
             "failed_count": counts.get(BatchItemStatus.FAILED.value, 0),
             "skipped_count": counts.get(BatchItemStatus.SKIPPED.value, 0),
             "cancelled_count": counts.get(BatchItemStatus.CANCELLED.value, 0),

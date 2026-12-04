@@ -11,17 +11,20 @@ TRANSITIONS: dict[RunStatus, dict[str, RunStatus]] = {
     },
     RunStatus.ANALYZING: {
         "candidate.selected": RunStatus.CHANGE_PREPARED,
+        "dry_run.completed": RunStatus.COMPLETED,
         "no_candidate": RunStatus.ABANDONED,
         "analysis.failed": RunStatus.FAILED,
         "run.cancelled": RunStatus.ABANDONED,
         "system.error": RunStatus.FAILED,
     },
     RunStatus.CHANGE_PREPARED: {
+        "dry_run.completed": RunStatus.COMPLETED,
         "validation.started": RunStatus.VALIDATING,
         "run.cancelled": RunStatus.ABANDONED,
         "system.error": RunStatus.FAILED,
     },
     RunStatus.VALIDATING: {
+        "dry_run.completed": RunStatus.COMPLETED,
         "validation.passed": RunStatus.DRAFT_PR_CREATED,
         "validation.retry": RunStatus.CHANGE_PREPARED,
         "validation.failed": RunStatus.FAILED,
