@@ -51,3 +51,54 @@ def test_protected_path_matching() -> None:
     assert is_protected(".github/workflows/ci.yml", [".github/"])
     assert is_protected("auth/login.py", ["auth/"])
     assert not is_protected("src/app.py", [".github/", "auth/"])
+
+
+def test_lockfile_allowances_are_separate_from_source_limits() -> None:
+    result = GuardrailEvaluator().evaluate(
+        policy=policy(
+            max_lockfile_packages=10,
+            max_lockfile_lines=1000,
+            max_lockfile_size_mb=5,
+        ),
+        kind=CandidateKind.DEPENDENCY_UPGRADE,
+        changed_files=["pyproject.toml", "uv.lock"],
+        lines_added=40,
+        lines_removed=40,
+        lockfile_packages=2,
+        lockfile_lines=75,
+        lockfile_size_mb=1,
+    )
+    assert result.passed
+
+
+def test_lockfile_churn_above_allowance_fails() -> None:
+    result = GuardrailEvaluator().evaluate(
+        policy=policy(
+            max_lockfile_packages=2,
+            max_lockfile_lines=10,
+            max_lockfile_size_mb=1,
+        ),
+        kind=CandidateKind.DEPENDENCY_UPGRADE,
+        changed_files=["pyproject.toml", "poetry.lock"],
+        lines_added=50,
+        lines_removed=50,
+        lockfile_packages=5,
+        lockfile_lines=90,
+        lockfile_size_mb=3,
+    )
+    assert not result.passed
+    assert any("lockfile packages" in violation for violation in result.violations)
+    assert any("lockfile lines" in violation for violation in result.violations)
+    assert any("lockfile size" in violation for violation in result.violations)
+
+
+def test_source_limits_ignore_lockfile_lines_and_files() -> None:
+    result = GuardrailEvaluator().evaluate(
+        policy=policy(max_files=1, max_lines=2),
+        kind=CandidateKind.DEPENDENCY_UPGRADE,
+        changed_files=["pyproject.toml", "uv.lock"],
+        lines_added=100,
+        lines_removed=100,
+        lockfile_lines=199,
+    )
+    assert result.passed

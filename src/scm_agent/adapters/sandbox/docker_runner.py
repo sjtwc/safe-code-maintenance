@@ -125,6 +125,10 @@ class DockerSandboxRunner:
                 environment={
                     "HOME": "/tmp/home",
                     "PATH": "/workspace/.sandbox-venv/bin:/usr/local/bin:/usr/bin:/bin",
+                    "VIRTUAL_ENV": "/workspace/.sandbox-venv",
+                    "UV_PROJECT_ENVIRONMENT": "/workspace/.sandbox-venv",
+                    "POETRY_VIRTUALENVS_CREATE": "false",
+                    "POETRY_CACHE_DIR": "/tmp/poetry-cache",
                     "PYTHONHASHSEED": "0",
                     "TZ": "UTC",
                     "CI": "true",

@@ -78,3 +78,39 @@ class ArtifactKind(StrEnum):
     SANDBOX_LOG = "sandbox_log"
     DIFF = "diff"
     REPORT = "report"
+
+
+class DependencyManager(StrEnum):
+    UV = "uv"
+    POETRY = "poetry"
+
+
+class LockfileFormat(StrEnum):
+    UV_LOCK = "uv_lock"
+    POETRY_LOCK = "poetry_lock"
+
+
+class DependencyKind(StrEnum):
+    DIRECT = "direct"
+    TRANSITIVE = "transitive"
+
+
+class ChangeReason(StrEnum):
+    SECURITY = "security"
+    OUTDATED = "outdated"
+
+
+class ChurnClass(StrEnum):
+    TARGET = "target"
+    REQUIRED_TRANSITIVE = "required_transitive"
+    UNRELATED = "unrelated"
+
+
+class UpgradeOutcome(StrEnum):
+    SELECTED = "selected"
+    REJECTED_NO_COMPATIBLE_VERSION = "rejected_no_compatible_version"
+    REJECTED_CONSTRAINT = "rejected_constraint"
+    REJECTED_CHURN = "rejected_churn"
+    REJECTED_SOURCE_CHANGE = "rejected_source_change"
+    REJECTED_TARGET_MISMATCH = "rejected_target_mismatch"
+    REJECTED_VALIDATION = "rejected_validation"

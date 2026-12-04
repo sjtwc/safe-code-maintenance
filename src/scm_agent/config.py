@@ -48,6 +48,14 @@ class Settings(BaseSettings):
 
     max_files_changed: int = Field(default=10, validation_alias="MAX_FILES_CHANGED")
     max_lines_changed: int = Field(default=300, validation_alias="MAX_LINES_CHANGED")
+    max_lockfile_packages: int = Field(
+        default=50, gt=0, validation_alias="SCM_MAX_LOCKFILE_PACKAGES"
+    )
+    max_lockfile_lines: int = Field(default=1000, gt=0, validation_alias="SCM_MAX_LOCKFILE_LINES")
+    max_lockfile_size_mb: int = Field(default=5, gt=0, validation_alias="SCM_MAX_LOCKFILE_SIZE_MB")
+    dependency_tool_timeout_seconds: int = Field(
+        default=300, gt=0, validation_alias="SCM_DEPENDENCY_TOOL_TIMEOUT_SECONDS"
+    )
     max_repair_attempts: int = Field(default=1, validation_alias="MAX_REPAIR_ATTEMPTS")
     allowed_change_kinds_raw: str = Field(
         default="dependency_upgrade,bug_fix", validation_alias="SCM_ALLOWED_CHANGE_KINDS"

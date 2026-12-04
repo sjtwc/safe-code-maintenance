@@ -263,6 +263,9 @@ class GuardrailSnapshotRow(Base):
     policy_json: Mapped[str] = mapped_column(Text, nullable=False)
     max_files: Mapped[int] = mapped_column(Integer, nullable=False)
     max_lines: Mapped[int] = mapped_column(Integer, nullable=False)
+    max_lockfile_packages: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_lockfile_lines: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_lockfile_size_mb: Mapped[int | None] = mapped_column(Integer, nullable=True)
     allowed_kinds_json: Mapped[str] = mapped_column(Text, nullable=False)
     protected_paths_json: Mapped[str] = mapped_column(Text, nullable=False)
     secret_scan_status: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -271,6 +274,18 @@ class GuardrailSnapshotRow(Base):
     __table_args__ = (
         CheckConstraint("max_files > 0", name="ck_guardrail_max_files"),
         CheckConstraint("max_lines > 0", name="ck_guardrail_max_lines"),
+        CheckConstraint(
+            "max_lockfile_packages IS NULL OR max_lockfile_packages > 0",
+            name="ck_guardrail_lockfile_packages",
+        ),
+        CheckConstraint(
+            "max_lockfile_lines IS NULL OR max_lockfile_lines > 0",
+            name="ck_guardrail_lockfile_lines",
+        ),
+        CheckConstraint(
+            "max_lockfile_size_mb IS NULL OR max_lockfile_size_mb > 0",
+            name="ck_guardrail_lockfile_size",
+        ),
         CheckConstraint(
             "secret_scan_status IN ('passed','blocked','error')",
             name="ck_guardrail_secret_status",
@@ -518,4 +533,92 @@ class SchedulerLeaseRow(Base):
     __table_args__ = (
         CheckConstraint("lease_name = 'scheduler'", name="ck_lease_name"),
         CheckConstraint("expires_at > heartbeat_at", name="ck_lease_window"),
+    )
+
+
+class DependencySnapshotRow(Base):
+    __tablename__ = "dependency_snapshots"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    run_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    candidate_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("candidates.id"), nullable=False
+    )
+    manager: Mapped[str] = mapped_column(String(16), nullable=False)
+    tool_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    lockfile_format_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    manifest_path: Mapped[str] = mapped_column(Text, nullable=False)
+    lockfile_path: Mapped[str] = mapped_column(Text, nullable=False)
+    package_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    before_json: Mapped[str] = mapped_column(Text, nullable=False)
+    after_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("run_id", "candidate_id", name="ux_dependency_snapshots_run_candidate"),
+        CheckConstraint("manager IN ('uv','poetry')", name="ck_dependency_snapshot_manager"),
+        CheckConstraint(
+            "package_count >= 0 AND package_count <= 2000",
+            name="ck_dependency_snapshot_packages",
+        ),
+        CheckConstraint(
+            "manifest_path <> '' AND lockfile_path <> ''",
+            name="ck_dependency_snapshot_paths",
+        ),
+        Index("ix_dependency_snapshots_run", "run_id"),
+    )
+
+
+class DependencyChangeRow(Base):
+    __tablename__ = "dependency_changes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    snapshot_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("dependency_snapshots.id", ondelete="CASCADE"), nullable=False
+    )
+    package: Mapped[str] = mapped_column(String(255), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    old_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    new_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reason: Mapped[str] = mapped_column(String(16), nullable=False)
+    risk: Mapped[str] = mapped_column(String(16), nullable=False)
+    chain_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    churn_class: Mapped[str] = mapped_column(String(24), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(40), nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "snapshot_id",
+            "package",
+            "old_version",
+            "new_version",
+            name="ux_dependency_changes_identity",
+        ),
+        CheckConstraint("kind IN ('direct','transitive')", name="ck_dependency_change_kind"),
+        CheckConstraint("reason IN ('security','outdated')", name="ck_dependency_change_reason"),
+        CheckConstraint("risk IN ('low','medium','high')", name="ck_dependency_change_risk"),
+        CheckConstraint(
+            "churn_class IN ('target','required_transitive','unrelated')",
+            name="ck_dependency_change_churn",
+        ),
+        CheckConstraint(
+            "old_version IS NOT NULL OR new_version IS NOT NULL",
+            name="ck_dependency_change_version",
+        ),
+        CheckConstraint(
+            "churn_class <> 'unrelated' OR outcome LIKE 'rejected_%'",
+            name="ck_dependency_change_unrelated",
+        ),
+        CheckConstraint(
+            "outcome IN ('selected','rejected_no_compatible_version','rejected_constraint',"
+            "'rejected_churn','rejected_source_change','rejected_target_mismatch',"
+            "'rejected_validation')",
+            name="ck_dependency_change_outcome",
+        ),
+        Index("ix_dependency_changes_snapshot", "snapshot_id"),
+        Index("ix_dependency_changes_package", "package"),
     )

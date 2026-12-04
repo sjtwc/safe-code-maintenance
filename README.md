@@ -75,6 +75,15 @@ Schedules start paused, use explicit repository groups, and preserve the existin
 human-merge guarantees. Missed occurrences, overlap, concurrency, and cancellation are recorded in
 the automation audit trail. See `docs/scheduling.md` for the operating guide.
 
+## Lockfile-aware dependency upgrades
+
+Repositories pinned by `uv.lock` or `poetry.lock` are upgraded from the resolved graph. The agent
+moves the manifest and lockfile together with the declared tooling, installs from the updated
+lockfile, rejects unrelated churn and source changes, and records the dependency chain and
+before/after evidence in the run report. Pipenv, conda, requirements-with-hashes, and mixed-manager
+setups are reported as unsupported. See `docs/lockfile-upgrades.md` for supported setups,
+configuration, failure codes, and safety policy.
+
 ## Development
 
 ```bash

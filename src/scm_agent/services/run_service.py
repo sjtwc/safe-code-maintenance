@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 
 from scm_agent.adapters.checks.discovery import CheckDiscovery
+from scm_agent.adapters.persistence.dependency_store import DependencyStore
 from scm_agent.adapters.persistence.repositories import SqliteStore
 from scm_agent.adapters.sandbox.workspace import GitWorkspace, WorkspaceManager
 from scm_agent.analyzers.bug_fixes import BugFixAnalyzer
@@ -53,6 +54,8 @@ from scm_agent.policies.protected_paths import is_protected
 from scm_agent.services.audit_service import AuditService
 from scm_agent.services.candidate_service import CandidateService
 from scm_agent.services.decision_sync_service import DecisionSyncService
+from scm_agent.services.dependency_install import install_commands
+from scm_agent.services.dependency_service import ApplyResult, DependencyService
 from scm_agent.services.guardrail_service import GuardrailService
 from scm_agent.services.report_service import ReportService
 from scm_agent.services.repository_service import RepositoryService
@@ -75,6 +78,8 @@ class RunService:
         dependency_analyzer: DependencyAnalyzer | None = None,
         bug_analyzer: BugFixAnalyzer | None = None,
         candidates: CandidateService | None = None,
+        dependency_service: DependencyService | None = None,
+        dependency_store: DependencyStore | None = None,
         progress: Callable[[str], None] | None = None,
     ) -> None:
         self.settings = settings
@@ -88,11 +93,20 @@ class RunService:
         self.guardrails = guardrails
         self.repositories = RepositoryService(store, host, settings)
         self.check_discovery = check_discovery or CheckDiscovery()
-        self.dependency_analyzer = dependency_analyzer or DependencyAnalyzer()
+        self.dependency_store = dependency_store or DependencyStore(store.factory)
+        self.dependency_service = dependency_service or DependencyService(
+            max_lockfile_size_mb=settings.max_lockfile_size_mb,
+            tool_timeout=settings.dependency_tool_timeout_seconds,
+            max_lockfile_packages=settings.max_lockfile_packages,
+        )
+        self.dependency_analyzer = dependency_analyzer or DependencyAnalyzer(
+            lockfile_service=self.dependency_service
+        )
         self.bug_analyzer = bug_analyzer or BugFixAnalyzer()
         self.candidate_service = candidates or CandidateService()
         self._progress = progress or (lambda _message: None)
-        self.report_service = ReportService(store)
+        self._lockfile_results: dict[str, ApplyResult] = {}
+        self.report_service = ReportService(store, dependency_store=self.dependency_store)
         self.decision_sync = DecisionSyncService(store, host, audit)
         self._state_machine = RunStateMachine(settings.max_repair_attempts)
         self._semaphore = threading.BoundedSemaphore(settings.max_concurrent_runs)
@@ -274,6 +288,31 @@ class RunService:
             "candidate.selected",
             details={"candidate_id": selection.selected.id, "kind": selection.selected.kind.value},
         )
+        if selection.selected.evidence.get("strategy") == "lockfile":
+            evidence = selection.selected.evidence
+            self.audit.record(
+                run_id,
+                "dependency.detected",
+                details={
+                    "manager": evidence.get("manager"),
+                    "manifest": evidence.get("manifest"),
+                    "lockfile": evidence.get("lockfile"),
+                    "format_version": evidence.get("format_version"),
+                    "tool_version": evidence.get("tool_version"),
+                },
+            )
+            self.audit.record(run_id, "dependency.checked", details={"consistent": True})
+            self.audit.record(
+                run_id,
+                "dependency.selected",
+                details={
+                    "package": evidence.get("package"),
+                    "current": evidence.get("current"),
+                    "target": evidence.get("latest"),
+                    "direct": evidence.get("direct"),
+                    "security": evidence.get("security"),
+                },
+            )
         return selection.selected.id
 
     def stage_apply_change(self, run_id: str) -> None:
@@ -282,7 +321,10 @@ class RunService:
         workspace = self._require_workspace(run_id)
         self._progress("Change prepared")
         if candidate.kind is CandidateKind.DEPENDENCY_UPGRADE:
-            self._apply_dependency_change(candidate, workspace)
+            if candidate.evidence.get("strategy") == "lockfile":
+                self._apply_lockfile_change(run, candidate, workspace)
+            else:
+                self._apply_dependency_change(candidate, workspace)
         else:
             patch = self.model.propose_patch(
                 candidate_kind=candidate.kind.value,
@@ -520,34 +562,7 @@ class RunService:
         return workspace
 
     def _install_dependencies(self, workspace: GitWorkspace) -> list[Any]:
-        commands: list[list[str]] = [["uv", "venv", "--allow-existing", ".sandbox-venv"]]
-        if (workspace.repo / "requirements.txt").exists():
-            commands.append(
-                [
-                    "uv",
-                    "pip",
-                    "install",
-                    "--python",
-                    ".sandbox-venv/bin/python",
-                    "-r",
-                    "requirements.txt",
-                ]
-            )
-        elif (workspace.repo / "pyproject.toml").exists():
-            commands.append(
-                [
-                    "uv",
-                    "pip",
-                    "install",
-                    "--python",
-                    ".sandbox-venv/bin/python",
-                    "-e",
-                    ".",
-                ]
-            )
-        else:
-            raise CheckValidationError("No dependency manifest found")
-        return self.sandbox.prepare(workspace.repo, commands)
+        return self.sandbox.prepare(workspace.repo, install_commands(workspace.repo))
 
     def _store_validation(
         self,
@@ -589,6 +604,75 @@ class RunService:
                 log_ref=log_ref,
             )
         )
+
+    def _apply_lockfile_change(
+        self,
+        run: MaintenanceRun,
+        candidate: CandidateChange,
+        workspace: GitWorkspace,
+    ) -> None:
+        result = self.dependency_service.apply(candidate, workspace.repo)
+        self._lockfile_results[run.id] = result
+        snapshot = self.dependency_store.get_snapshot(run.id)
+        if snapshot is None:
+            snapshot = self.dependency_service.build_snapshot(run.id, candidate.id, result)
+            self.dependency_store.add_snapshot(snapshot)
+        else:
+            updated = self.dependency_store.update_snapshot(
+                run.id,
+                after_graph=result.after_graph.model_dump(mode="json"),
+                package_count=result.after_graph.package_count,
+            )
+            snapshot = updated or snapshot
+        if not self.dependency_store.list_changes(snapshot.id):
+            self.dependency_store.add_changes(
+                self.dependency_service.build_changes(snapshot.id, candidate, result)
+            )
+        self.audit.record(
+            run.id,
+            "dependency.applied",
+            details={
+                "manager": result.detection.manager.value,
+                "tool_version": result.detection.tool_version,
+                "format_version": result.detection.format_version,
+                "constraint_change": result.constraint_change,
+            },
+        )
+        diff_lines = [
+            f"{change.churn_class.value}: {change.package} "
+            f"{change.old_version or 'new'} -> {change.new_version or 'removed'}"
+            for change in result.diff.changes
+        ]
+        self.artifacts.write_text(
+            run.id,
+            "dependency-diff.txt",
+            "\n".join(
+                [
+                    f"manager={result.detection.manager.value}",
+                    f"tool={result.detection.tool_version}",
+                    f"format={result.detection.format_version}",
+                    f"constraint_change={result.constraint_change}",
+                    *diff_lines,
+                    "",
+                ]
+            ),
+        )
+        self.audit.record(
+            run.id,
+            "dependency.diffed",
+            details={
+                "packages": [
+                    {
+                        "package": change.package,
+                        "old": change.old_version,
+                        "new": change.new_version,
+                        "churn": change.churn_class.value,
+                    }
+                    for change in result.diff.changes
+                ]
+            },
+        )
+        self.audit.record(run.id, "dependency.verified", details={"snapshot_id": snapshot.id})
 
     def _apply_dependency_change(self, candidate: CandidateChange, workspace: GitWorkspace) -> None:
         evidence = candidate.evidence
@@ -683,6 +767,26 @@ class RunService:
         validation_lines = [
             f"- {v.phase.value} attempt {v.attempt}: {v.status.value}" for v in validations
         ]
+        dependency_lines: list[str] = []
+        if candidate.evidence.get("strategy") == "lockfile":
+            evidence = candidate.evidence
+            chain = [str(item) for item in evidence.get("chain", [])]
+            advisories = [str(item) for item in evidence.get("advisories", [])]
+            dependency_lines = [
+                "",
+                "## Dependency chain",
+                " -> ".join(chain) if chain else "direct dependency",
+                "",
+                "## Dependency evidence",
+                f"- Manager: {evidence.get('manager')}",
+                f"- Direct: {evidence.get('direct')}",
+                f"- Old version: {evidence.get('current')}",
+                f"- New version: {evidence.get('latest')}",
+                f"- Constraint change: {evidence.get('constraint') if evidence.get('constraint_change_required') else 'none'}",
+                f"- Reason: {evidence.get('reason')}",
+                f"- Advisories: {', '.join(advisories) if advisories else 'none recorded'}",
+                f"- Lockfile: `{evidence.get('lockfile')}`",
+            ]
         return "\n".join(
             [
                 "## Summary",
@@ -693,6 +797,7 @@ class RunService:
                 "",
                 "## Risk",
                 candidate.risk.value,
+                *dependency_lines,
                 "",
                 "## Changed files",
                 *[f"- `{path}`" for path in files],

@@ -6,7 +6,7 @@ import tomllib
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import requests
 from packaging.requirements import InvalidRequirement, Requirement
@@ -14,6 +14,9 @@ from packaging.version import InvalidVersion, Version
 
 from scm_agent.domain.enums import CandidateKind, RiskLevel
 from scm_agent.domain.models import CandidateChange, utc_now
+
+if TYPE_CHECKING:
+    from scm_agent.services.dependency_service import DependencyService
 
 PypiFetcher = Callable[[str], dict[str, Any] | None]
 
@@ -39,11 +42,17 @@ class DependencyAnalyzer:
         *,
         pypi_fetcher: PypiFetcher | None = None,
         pip_audit_runner: Callable[[Path], set[str]] | None = None,
+        lockfile_service: DependencyService | None = None,
     ) -> None:
         self._pypi = pypi_fetcher or _default_pypi_fetcher
         self._pip_audit = pip_audit_runner or self._default_pip_audit
+        self._lockfiles = lockfile_service
 
     def find_candidates(self, run_id: str, workspace: Path) -> list[CandidateChange]:
+        if self._lockfiles is not None:
+            lockfile_candidates = self._lockfiles.find_candidates(run_id, workspace)
+            if lockfile_candidates is not None:
+                return lockfile_candidates
         requirements = self._read_requirements(workspace)
         pyproject = self._read_pyproject(workspace)
         vulnerable = self._pip_audit(workspace)

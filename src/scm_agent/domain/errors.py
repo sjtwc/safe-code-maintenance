@@ -120,3 +120,69 @@ class ForkConflictError(ConflictError):
 
 class ConcurrentRunError(ConflictError):
     code = "concurrent_run"
+
+
+class DependencyError(ScmAgentError):
+    """Base class for lockfile-aware dependency failures."""
+
+    code = "dependency_error"
+
+
+class UnsupportedLockfileError(PolicyError):
+    code = "unsupported_lockfile_setup"
+
+
+class InconsistentLockfileError(PolicyError):
+    code = "inconsistent_lockfile"
+
+
+class LockfileTooLargeError(PolicyError):
+    code = "lockfile_too_large"
+
+
+class UnsupportedLockfileFormatError(PolicyError):
+    code = "unsupported_lockfile_format"
+
+
+class DependencyToolUnavailableError(DependencyError):
+    code = "dependency_tool_unavailable"
+
+
+class DependencyToolError(DependencyError):
+    code = "dependency_tool_failed"
+
+
+class NoCompatibleVersionError(PolicyError):
+    code = "no_compatible_version"
+
+
+class TargetNotResolvedError(DependencyError):
+    code = "target_not_resolved"
+
+
+class DependencyResolutionError(DependencyError):
+    code = "resolution_conflict"
+
+
+class UnrelatedChurnError(PolicyError):
+    code = "unrelated_churn"
+
+
+class SourceChangeError(PolicyError):
+    code = "source_change"
+
+
+class LockfileFormatChangedError(PolicyError):
+    code = "lockfile_format_changed"
+
+
+class ManifestLockMismatchError(DependencyError):
+    code = "manifest_lock_mismatch"
+
+
+class ConstraintChangeRequiredError(PolicyError):
+    code = "constraint_change_required"
+
+
+class ValidationBlockedError(CheckValidationError):
+    code = "validation_blocked"
