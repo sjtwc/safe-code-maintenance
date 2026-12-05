@@ -9,7 +9,9 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 
 from scm_agent.adapters.checks.discovery import CheckDiscovery
+from scm_agent.adapters.github.dry_run import RemoteWriteGuard
 from scm_agent.adapters.persistence.dependency_store import DependencyStore
+from scm_agent.adapters.persistence.dry_run_store import DryRunStore
 from scm_agent.adapters.persistence.repositories import SqliteStore
 from scm_agent.adapters.sandbox.workspace import GitWorkspace, WorkspaceManager
 from scm_agent.analyzers.bug_fixes import BugFixAnalyzer
@@ -19,6 +21,8 @@ from scm_agent.domain.enums import (
     TERMINAL_RUN_STATUSES,
     ActorType,
     CandidateKind,
+    DryRunOutcome,
+    RunMode,
     RunStatus,
     ValidationPhase,
     ValidationStatus,
@@ -26,6 +30,7 @@ from scm_agent.domain.enums import (
 from scm_agent.domain.errors import (
     CheckValidationError,
     ConcurrentRunError,
+    DryRunViolationError,
     GuardrailViolationError,
     NoCandidateError,
     NotFoundError,
@@ -49,6 +54,7 @@ from scm_agent.domain.ports import (
     RepositoryHost,
     SandboxRunner,
 )
+from scm_agent.domain.redaction import redact
 from scm_agent.domain.state_machine import RunStateMachine
 from scm_agent.policies.protected_paths import is_protected
 from scm_agent.services.audit_service import AuditService
@@ -56,6 +62,7 @@ from scm_agent.services.candidate_service import CandidateService
 from scm_agent.services.decision_sync_service import DecisionSyncService
 from scm_agent.services.dependency_install import install_commands
 from scm_agent.services.dependency_service import ApplyResult, DependencyService
+from scm_agent.services.dry_run_service import DryRunService
 from scm_agent.services.guardrail_service import GuardrailService
 from scm_agent.services.report_service import ReportService
 from scm_agent.services.repository_service import RepositoryService
@@ -80,6 +87,8 @@ class RunService:
         candidates: CandidateService | None = None,
         dependency_service: DependencyService | None = None,
         dependency_store: DependencyStore | None = None,
+        dry_run_store: DryRunStore | None = None,
+        dry_run_service: DryRunService | None = None,
         progress: Callable[[str], None] | None = None,
     ) -> None:
         self.settings = settings
@@ -106,7 +115,11 @@ class RunService:
         self.candidate_service = candidates or CandidateService()
         self._progress = progress or (lambda _message: None)
         self._lockfile_results: dict[str, ApplyResult] = {}
-        self.report_service = ReportService(store, dependency_store=self.dependency_store)
+        self.dry_run_store = dry_run_store or DryRunStore(store.factory)
+        self.dry_run_service = dry_run_service or DryRunService()
+        self.report_service = ReportService(
+            store, dependency_store=self.dependency_store, dry_run_store=self.dry_run_store
+        )
         self.decision_sync = DecisionSyncService(store, host, audit)
         self._state_machine = RunStateMachine(settings.max_repair_attempts)
         self._semaphore = threading.BoundedSemaphore(settings.max_concurrent_runs)
@@ -125,6 +138,7 @@ class RunService:
         requested_by: str = "cli",
         goal: str = "auto",
         actor_type: ActorType = ActorType.HUMAN,
+        mode: RunMode = RunMode.REAL,
     ) -> MaintenanceRun:
         if self.store.active_run_for_repository(repo.id) is not None:
             raise ConcurrentRunError("An active run already exists for this repository")
@@ -132,6 +146,7 @@ class RunService:
         run = MaintenanceRun(
             id=str(uuid.uuid4()),
             repository_id=repo.id,
+            mode=mode,
             requested_by=requested_by,
             base_branch=repo.default_branch,
             created_at=now,
@@ -146,14 +161,14 @@ class RunService:
             "run.created",
             actor_type=actor_type,
             actor_id=requested_by,
-            details={"goal": goal},
+            details={"goal": goal, "mode": mode.value},
         )
         return run
 
     def execute_run(self, run_id: str, *, goal: str = "auto") -> MaintenanceRun:
         run = self._require_run(run_id)
         try:
-            self._graph.execute(run.id, run.repository_id, goal)
+            self._graph.execute(run.id, run.repository_id, goal, mode=run.mode)
         except NoCandidateError as exc:
             self.stage_abandon(run.id, exc.message)
         except GuardrailViolationError as exc:
@@ -172,11 +187,12 @@ class RunService:
         *,
         requested_by: str = "cli",
         goal: str = "auto",
+        mode: RunMode = RunMode.REAL,
     ) -> MaintenanceRun:
         if not self._semaphore.acquire(blocking=False):
             raise ConcurrentRunError("The maximum number of concurrent runs is in use")
         try:
-            run = self.create_run(repo, requested_by=requested_by, goal=goal)
+            run = self.create_run(repo, requested_by=requested_by, goal=goal, mode=mode)
             return self.execute_run(run.id, goal=goal)
         finally:
             self._semaphore.release()
@@ -215,20 +231,37 @@ class RunService:
     # ------------------------------------------------------------------
     # Graph stages
     # ------------------------------------------------------------------
+    def _host_for(self, run: MaintenanceRun) -> Any:
+        if run.mode is RunMode.DRY_RUN:
+            return RemoteWriteGuard(self.host)
+        return self.host
+
     def stage_validate_access(self, run_id: str, repo_id: str) -> None:
-        self._require_run(run_id)
+        run = self._require_run(run_id)
         repo = self._require_repo(repo_id)
-        info = self.host.verify_access(repo.owner, repo.name)
+        host = self._host_for(run)
+        info = host.verify_access(repo.owner, repo.name)
         if info.can_push:
             raise PolicyError(
                 "The bot has write access to the upstream repository; refusing to run"
             )
-        self.host.ensure_fork(repo.owner, repo.name)
-        self.host.sync_fork(repo.owner, repo.name)
+        if run.mode is RunMode.REAL:
+            host.ensure_fork(repo.owner, repo.name)
+            host.sync_fork(repo.owner, repo.name)
         self._progress("Analyzing repository")
         self._transition(run_id, "run.started")
         self.store.update_run(run_id, started_at=utc_now())
-        self.audit.record(run_id, "access.verified")
+        self.audit.record(
+            run_id,
+            "access.verified",
+            details={
+                "mode": run.mode.value,
+                "fork_created": run.mode is RunMode.REAL,
+                "fork_synced": run.mode is RunMode.REAL,
+            },
+        )
+        if run.mode is RunMode.DRY_RUN:
+            self.audit.record(run_id, "dry_run.started")
         self.audit.record(run_id, "run.started")
 
     def stage_prepare_workspace(self, run_id: str, repo_id: str) -> str:
@@ -236,13 +269,24 @@ class RunService:
         repo = self._require_repo(repo_id)
         self._progress("Preparing workspace")
         branch_name = f"agent/{run.id[:8]}-maintenance"
-        workspace = self.workspace_manager.create(run.id, branch_name)
+        workspace = self.workspace_manager.create(
+            run.id, branch_name, read_only=run.mode is RunMode.DRY_RUN
+        )
         workspace.clone(self.repositories.clone_url(repo), token=self.settings.github_token)
-        workspace.create_branch()
-        workspace.set_remote("fork", self.repositories.fork_url(repo))
+        if run.mode is RunMode.REAL:
+            workspace.create_branch()
+            workspace.set_remote("fork", self.repositories.fork_url(repo))
         self._workspaces[run.id] = workspace
         self.store.update_run(run.id, base_sha=workspace.base_sha, branch_name=branch_name)
-        self.audit.record(run.id, "workspace.prepared", details={"branch_name": branch_name})
+        self.audit.record(
+            run.id,
+            "workspace.prepared",
+            details={
+                "branch_name": branch_name,
+                "branch_created": run.mode is RunMode.REAL,
+                "remote_added": run.mode is RunMode.REAL,
+            },
+        )
         return branch_name
 
     def stage_analyze_and_baseline(self, run_id: str, repo_id: str, goal: str) -> str | None:
@@ -426,7 +470,8 @@ class RunService:
                 results = self.sandbox.verify(workspace.repo, specs)
             self._store_validation(run, ValidationPhase.POST_CHANGE, attempt, results)
             if all(result.result.ok for result in results):
-                self._transition(run_id, "validation.passed")
+                if run.mode is RunMode.REAL:
+                    self._transition(run_id, "validation.passed")
                 self.audit.record(run_id, "validation.passed")
                 return True
             if (
@@ -442,8 +487,89 @@ class RunService:
         self.audit.record(run_id, "validation.failed")
         return False
 
+    def stage_dry_run_report(
+        self,
+        run_id: str,
+        outcome: DryRunOutcome,
+        reason: str = "",
+    ) -> None:
+        run = self._require_run(run_id)
+        self._finish_dry_run(run, outcome, reason, status=RunStatus.COMPLETED)
+
+    def _finish_dry_run(
+        self,
+        run: MaintenanceRun,
+        outcome: DryRunOutcome,
+        reason: str,
+        *,
+        status: RunStatus,
+        error_code: str | None = None,
+    ) -> None:
+        repo = self._require_repo(run.repository_id)
+        candidates = self.store.list_candidates(run.id)
+        candidate = next((item for item in candidates if item.selected), None)
+        change_set = self.store.get_change_set(run.id)
+        validations = self.store.list_validations(run.id)
+        guardrails = self.store.get_guardrail_snapshot(run.id)
+        diff_text = change_set.diff_summary if change_set is not None else ""
+        report = self.dry_run_service.build_report(
+            run=run,
+            repo=repo,
+            candidate=candidate,
+            change_set=change_set,
+            validations=validations,
+            guardrails=guardrails,
+            outcome=outcome,
+            reason=reason,
+            diff_text=diff_text,
+        )
+        self.dry_run_store.add_report(report)
+        rendered = f"# Dry-Run Analysis: {run.id}\n\n{report.delivery_preview.body}\n"
+        report_ref = self.artifacts.write_text(run.id, "dry-run-report.md", redact(rendered))
+        self.artifacts.write_text(run.id, "dry-run-diff.txt", redact(diff_text))
+        self.audit.record(
+            run.id,
+            "dry_run.previewed",
+            details={
+                "outcome": outcome.value,
+                "artifact": report_ref,
+                "remote_side_effects": False,
+            },
+        )
+        now = utc_now()
+        if status is RunStatus.COMPLETED and run.status not in TERMINAL_RUN_STATUSES:
+            self._transition(run.id, "dry_run.completed")
+        else:
+            self.store.update_run(run.id, status=status.value)
+        if outcome is DryRunOutcome.ANALYSIS_COMPLETED:
+            final_code = None
+            final_message = None
+        else:
+            final_code = error_code or outcome.value
+            final_message = reason or None
+        self.store.update_run(
+            run.id,
+            analysis_outcome=outcome.value,
+            error_code=final_code,
+            error_message=final_message,
+            finished_at=now,
+        )
+        self.audit.record(
+            run.id,
+            "dry_run.completed" if status is RunStatus.COMPLETED else "run.failed",
+            details={
+                "outcome": outcome.value,
+                "duration_seconds": report.duration_seconds,
+                "remote_side_effects": False,
+            },
+        )
+        self._progress("Dry-run report ready")
+        self._cleanup_workspace(run.id)
+
     def stage_create_draft_pr(self, run_id: str) -> None:
         run = self._require_run(run_id)
+        if run.mode is RunMode.DRY_RUN:
+            raise DryRunViolationError("Dry-run cannot create a Draft PR")
         repo = self._require_repo(run.repository_id)
         candidate = self._require_candidate(run)
         change_set = self._require_change_set(run_id)
@@ -495,6 +621,15 @@ class RunService:
         run = self.store.get_run(run_id)
         if run is None or run.status in TERMINAL_RUN_STATUSES:
             return
+        if run.mode is RunMode.DRY_RUN:
+            self._finish_dry_run(
+                run,
+                DryRunOutcome.INTERRUPTED,
+                reason,
+                status=RunStatus.ABANDONED,
+                error_code="dry_run_interrupted",
+            )
+            return
         self.store.update_run(
             run_id,
             status=RunStatus.ABANDONED.value,
@@ -508,6 +643,25 @@ class RunService:
     def stage_fail(self, run_id: str, code: str, message: str) -> None:
         run = self.store.get_run(run_id)
         if run is None or run.status in TERMINAL_RUN_STATUSES:
+            return
+        if run.mode is RunMode.DRY_RUN:
+            outcome = (
+                DryRunOutcome.UNSUPPORTED_REPOSITORY
+                if code
+                in {
+                    "unsupported_repository",
+                    "unsupported_lockfile_setup",
+                    "inconsistent_lockfile",
+                }
+                else DryRunOutcome.EXECUTION_ERROR
+            )
+            self._finish_dry_run(
+                run,
+                outcome,
+                message,
+                status=RunStatus.FAILED,
+                error_code=code,
+            )
             return
         self.store.update_run(
             run_id,
@@ -758,68 +912,14 @@ class RunService:
         candidate: CandidateChange,
         change_set: ProposedChangeSet,
     ) -> str:
-        validations = self.store.list_validations(run.id)
-        guardrails = self.store.get_guardrail_snapshot(run.id)
-        changed_files = [
-            line for line in change_set.diff_summary.splitlines() if line.startswith("+++ b/")
-        ]
-        files = [line.removeprefix("+++ b/") for line in changed_files] or ["see diff"]
-        validation_lines = [
-            f"- {v.phase.value} attempt {v.attempt}: {v.status.value}" for v in validations
-        ]
-        dependency_lines: list[str] = []
-        if candidate.evidence.get("strategy") == "lockfile":
-            evidence = candidate.evidence
-            chain = [str(item) for item in evidence.get("chain", [])]
-            advisories = [str(item) for item in evidence.get("advisories", [])]
-            dependency_lines = [
-                "",
-                "## Dependency chain",
-                " -> ".join(chain) if chain else "direct dependency",
-                "",
-                "## Dependency evidence",
-                f"- Manager: {evidence.get('manager')}",
-                f"- Direct: {evidence.get('direct')}",
-                f"- Old version: {evidence.get('current')}",
-                f"- New version: {evidence.get('latest')}",
-                f"- Constraint change: {evidence.get('constraint') if evidence.get('constraint_change_required') else 'none'}",
-                f"- Reason: {evidence.get('reason')}",
-                f"- Advisories: {', '.join(advisories) if advisories else 'none recorded'}",
-                f"- Lockfile: `{evidence.get('lockfile')}`",
-            ]
-        return "\n".join(
-            [
-                "## Summary",
-                candidate.summary,
-                "",
-                "## Why this change",
-                candidate.rationale,
-                "",
-                "## Risk",
-                candidate.risk.value,
-                *dependency_lines,
-                "",
-                "## Changed files",
-                *[f"- `{path}`" for path in files],
-                "",
-                "## Validation",
-                *(validation_lines or ["- No validation recorded"]),
-                "",
-                "## Guardrails",
-                f"- Scope: {change_set.files_changed} files, "
-                f"{change_set.lines_added + change_set.lines_removed} lines",
-                f"- Secret scan: {guardrails.secret_scan_status.value if guardrails else 'not recorded'}",
-                f"- Protected paths: {', '.join(guardrails.protected_paths) if guardrails else 'none'}",
-                "",
-                "## Run",
-                f"- Run ID: `{run.id}`",
-                f"- Repository: `{repo.owner}/{repo.name}`",
-                "",
-                "## Human action required",
-                "This Draft PR was created by an automated maintenance agent. The agent will not",
-                "merge, enable auto-merge, mark it ready for review, or modify the upstream default",
-                "branch. A human must review and merge.",
-            ]
+        return self.dry_run_service.render_body(
+            run=run,
+            repo=repo,
+            candidate=candidate,
+            change_set=change_set,
+            validations=self.store.list_validations(run.id),
+            guardrails=self.store.get_guardrail_snapshot(run.id),
+            mode=run.mode,
         )
 
     def _cleanup_workspace(self, run_id: str) -> None:

@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from scm_agent.adapters.persistence.scheduling_store import SchedulingStore
 from scm_agent.domain.batch_state import transition_schedule
+from scm_agent.domain.enums import RunMode
 from scm_agent.domain.errors import ConflictError, NotFoundError, PolicyError
 from scm_agent.domain.models import utc_now
 from scm_agent.domain.recurrence import next_occurrence
@@ -45,6 +46,7 @@ class ScheduleService:
         weekday: int | None = None,
         timezone: str = "UTC",
         goal: str = "auto",
+        mode: RunMode = RunMode.REAL,
         created_by: str = "cli",
     ) -> Schedule:
         if self._store.find_schedule_by_name(name) is not None:
@@ -81,6 +83,7 @@ class ScheduleService:
             repository_id=repository_id,
             group_id=group_id,
             goal=goal,
+            mode=mode,
             state=ScheduleState.PAUSED,
             created_by=created_by,
             created_at=now,
@@ -92,7 +95,7 @@ class ScheduleService:
             actor_type="human",
             actor_id=created_by,
             schedule_id=schedule.id,
-            details={"name": name, "scope_type": scope_type.value},
+            details={"name": name, "scope_type": scope_type.value, "mode": mode.value},
         )
         return schedule
 

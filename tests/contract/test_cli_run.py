@@ -29,7 +29,12 @@ class FakeRunService:
         self.run = run
 
     def start(
-        self, repo: RepositoryConnection, *, requested_by: str = "cli", goal: str = "auto"
+        self,
+        repo: RepositoryConnection,
+        *,
+        requested_by: str = "cli",
+        goal: str = "auto",
+        mode: object | None = None,
     ) -> MaintenanceRun:
         return self.run
 
@@ -116,3 +121,25 @@ def test_cli_sync_contract(monkeypatch, tmp_path: Path) -> None:
     result = _invoke(monkeypatch, ctx, ["--json", "sync", "--run", run.id])
     assert result.exit_code == 0
     assert run.id in result.output
+
+
+def test_cli_run_start_dry_run_contract(monkeypatch, tmp_path: Path) -> None:
+    from scm_agent.domain.enums import DryRunOutcome, RunMode
+
+    ctx, _store, run = _context(tmp_path)
+    dry_run = run.model_copy(
+        update={
+            "mode": RunMode.DRY_RUN,
+            "status": RunStatus.COMPLETED,
+            "analysis_outcome": DryRunOutcome.ANALYSIS_COMPLETED,
+        }
+    )
+    ctx._run_service = FakeRunService(dry_run)  # type: ignore[attr-defined]
+    result = _invoke(
+        monkeypatch,
+        ctx,
+        ["--json", "run", "start", "--repo", "upstream/repo", "--dry-run"],
+    )
+    assert result.exit_code == 0
+    assert "dry_run" in result.output
+    assert "analysis_completed" in result.output

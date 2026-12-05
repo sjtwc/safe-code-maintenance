@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from scm_agent.adapters.persistence.scheduling_store import SchedulingStore
 from scm_agent.config import Settings
-from scm_agent.domain.enums import ActorType, RunStatus
+from scm_agent.domain.enums import ActorType, DryRunOutcome, RunMode, RunStatus
 from scm_agent.domain.errors import ConcurrentRunError
 from scm_agent.domain.models import utc_now
 from scm_agent.domain.scheduling import (
@@ -107,6 +107,7 @@ class BatchExecutor:
                 requested_by="scheduler",
                 goal=batch.goal,
                 actor_type=ActorType.SYSTEM,
+                mode=batch.mode,
             )
         except ConcurrentRunError:
             self._skip(item, "active_run", "Repository already has an active run")
@@ -134,7 +135,9 @@ class BatchExecutor:
                 reason=str(exc),
             )
             return
-        if finished_run.status is RunStatus.AWAITING_HUMAN:
+        if finished_run.mode is RunMode.DRY_RUN:
+            self._finish_dry_run(item, finished_run)
+        elif finished_run.status is RunStatus.AWAITING_HUMAN:
             self._finish(item, BatchItemStatus.AWAITING_HUMAN)
         elif finished_run.status is RunStatus.COMPLETED:
             self._finish(item, BatchItemStatus.SUCCEEDED)
@@ -174,6 +177,35 @@ class BatchExecutor:
             item_id=item.id,
             details={"reason_code": code, "reason": reason},
         )
+
+    def _finish_dry_run(self, item: BatchItem, run: object) -> None:
+        outcome = getattr(run, "analysis_outcome", None)
+        status = getattr(run, "status", None)
+        if outcome is DryRunOutcome.ANALYSIS_COMPLETED:
+            self._finish(item, BatchItemStatus.SUCCEEDED)
+        elif outcome in {DryRunOutcome.NO_CANDIDATE, DryRunOutcome.GUARDRAIL_BLOCKED}:
+            self._finish(
+                item,
+                BatchItemStatus.SKIPPED,
+                reason_code=outcome.value,
+                reason=f"Dry-run outcome: {outcome.value}",
+            )
+        elif outcome is DryRunOutcome.INTERRUPTED or status is RunStatus.ABANDONED:
+            self._finish(
+                item,
+                BatchItemStatus.SKIPPED,
+                reason_code="interrupted",
+                reason="Dry-run was interrupted",
+            )
+        else:
+            code = getattr(run, "error_code", None) or (outcome.value if outcome else "run_failed")
+            message = getattr(run, "error_message", None) or "Dry-run failed"
+            self._finish(
+                item,
+                BatchItemStatus.FAILED,
+                reason_code=code,
+                reason=message,
+            )
 
     def _finish(
         self,

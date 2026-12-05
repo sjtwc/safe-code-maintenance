@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from scm_agent.adapters.sandbox.workspace import GitWorkspace
 from tests.fixtures.fakes import make_git_fixture
 
@@ -29,3 +31,20 @@ def test_workspace_relative_root(tmp_path: Path, monkeypatch) -> None:
     assert workspace.repo.is_dir()
     assert (workspace.repo / "requirements.txt").is_file()
     workspace.cleanup()
+
+
+def test_read_only_workspace_blocks_delivery_operations(tmp_path: Path) -> None:
+    from scm_agent.domain.errors import DryRunViolationError
+
+    workspace = GitWorkspace(
+        tmp_path / "dry", run_id="run-dry", branch_name="agent/run-dry", read_only=True
+    )
+    for operation in (
+        lambda: workspace.create_branch(),
+        lambda: workspace.commit("test"),
+        lambda: workspace.push("https://example.test/fork.git"),
+        lambda: workspace.add_remote("fork", "https://example.test/fork.git"),
+        lambda: workspace.set_remote("fork", "https://example.test/fork.git"),
+    ):
+        with pytest.raises(DryRunViolationError):
+            operation()

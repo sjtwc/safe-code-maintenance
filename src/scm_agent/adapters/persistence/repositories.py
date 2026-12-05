@@ -484,8 +484,13 @@ class SqliteStore:
             ids: list[str] = []
             for row in rows:
                 row.status = RunStatus.FAILED.value
-                row.error_code = "stale_run"
-                row.error_message = "Run heartbeat expired during recovery."
+                if row.mode == "dry_run":
+                    row.analysis_outcome = "interrupted"
+                    row.error_code = "dry_run_interrupted"
+                    row.error_message = "Dry-run interrupted during recovery."
+                else:
+                    row.error_code = "stale_run"
+                    row.error_message = "Run heartbeat expired during recovery."
                 row.finished_at = now
                 row.updated_at = now
                 ids.append(row.id)
@@ -594,6 +599,8 @@ class SqliteStore:
             status=run.status.value,
             outcome=run.outcome.value if run.outcome else None,
             trigger=run.trigger,
+            mode=run.mode.value,
+            analysis_outcome=(run.analysis_outcome.value if run.analysis_outcome else None),
             requested_by=run.requested_by,
             base_branch=run.base_branch,
             base_sha=run.base_sha,

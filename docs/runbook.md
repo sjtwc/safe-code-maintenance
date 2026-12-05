@@ -23,7 +23,26 @@ scm-agent admin recover --stale-minutes 30
 ```
 
 Recovery marks stale active runs failed, removes orphan sandbox containers, and deletes
-unpublished workspaces. A pushed branch or open Draft PR is left for human review.
+unpublished workspaces. A pushed branch or open Draft PR is left for human review. A dry-run
+recovered as stale records `analysis_outcome = interrupted` and `dry_run.interrupted`.
+
+## Dry-run operations
+
+```bash
+scm-agent run start --repo owner/name --goal deps --mode dry_run
+scm-agent run report <run-id>
+scm-agent schedule create evaluation --group nightly --daily 09:00 --mode dry_run
+```
+
+- Dry-run never creates a branch, commit, push, fork, PR, review, or upstream change.
+- Read-only repository credentials are sufficient; write-capable credentials are still ignored for
+  delivery.
+- Reports are labelled dry-run, contain no live PR URL, and are retained under the normal retention
+  policy.
+- Review `analysis_outcome` (`analysis_completed`, `no_candidate`, `validation_failed`,
+  `guardrail_blocked`, `unsupported_repository`, `execution_error`, `interrupted`) before promoting
+  a repository to real runs.
+- See `docs/dry-run.md` for the full report, cleanup, and failure-code contract.
 
 ## Scheduled runs
 

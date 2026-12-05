@@ -6,6 +6,7 @@ import typer
 
 from scm_agent.cli.context import AppContext
 from scm_agent.cli.output import emit, fail
+from scm_agent.domain.enums import RunMode
 from scm_agent.domain.errors import ScmAgentError
 from scm_agent.domain.scheduling import RecurrenceType, ScopeType
 
@@ -69,8 +70,14 @@ def create(
     every_minutes: int | None = typer.Option(None, "--every-minutes"),
     timezone: str = typer.Option("UTC", "--timezone"),
     goal: str = typer.Option("auto", "--goal"),
+    mode: str = typer.Option("real", "--mode", help="real or dry_run"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Alias for --mode dry_run"),
 ) -> None:
     app = _ctx(ctx)
+    try:
+        run_mode = RunMode.DRY_RUN if dry_run else RunMode(mode)
+    except ValueError:
+        raise typer.BadParameter("--mode must be 'real' or 'dry_run'") from None
     scope_type, scope_id = _scope(app, repo, group)
     recurrence_type, recurrence_fields = _recurrence(daily, weekly, every_minutes)
     try:
@@ -82,6 +89,7 @@ def create(
             group_id=scope_id if scope_type is ScopeType.GROUP else None,
             timezone=timezone,
             goal=goal,
+            mode=run_mode,
             **recurrence_fields,
         )
     except ScmAgentError as exc:
@@ -94,6 +102,7 @@ def create(
             "state": schedule.state.value,
             "next_run_at": schedule.next_run_at,
             "scope_type": schedule.scope_type.value,
+            "mode": schedule.mode.value,
         },
         as_json=app.json_output,
     )
@@ -110,6 +119,7 @@ def list_schedules(ctx: typer.Context) -> None:
                 "state": schedule.state.value,
                 "recurrence_type": schedule.recurrence_type.value,
                 "timezone": schedule.timezone,
+                "mode": schedule.mode.value,
                 "next_run_at": schedule.next_run_at,
                 "last_run_at": schedule.last_run_at,
             }
@@ -142,6 +152,7 @@ def show(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
             "repository_id": schedule.repository_id,
             "group_id": schedule.group_id,
             "goal": schedule.goal,
+            "mode": schedule.mode.value,
             "state": schedule.state.value,
             "next_run_at": schedule.next_run_at,
             "last_run_at": schedule.last_run_at,

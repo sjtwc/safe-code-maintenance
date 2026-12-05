@@ -75,6 +75,9 @@ validation and external schedulers.
 - A scheduled item is never merged by the agent.
 - Lockfile-aware dependency upgrades use the same detection, guardrails, validation, and evidence
   path as manual runs. See `docs/lockfile-upgrades.md` for supported setups and failure codes.
+- Dry-run schedules (`--mode dry_run`) produce per-repository analysis reports and never open Draft
+  PRs. Batch summaries expose analyzed, no-candidate, and guardrail-blocked counts. See
+  `docs/dry-run.md` for details.
 
 ## Time zones and DST
 

@@ -4,13 +4,20 @@ import json
 from typing import Any
 
 from scm_agent.adapters.persistence.dependency_store import DependencyStore
+from scm_agent.adapters.persistence.dry_run_store import DryRunStore
 from scm_agent.adapters.persistence.repositories import SqliteStore
 
 
 class ReportService:
-    def __init__(self, store: SqliteStore, dependency_store: DependencyStore | None = None) -> None:
+    def __init__(
+        self,
+        store: SqliteStore,
+        dependency_store: DependencyStore | None = None,
+        dry_run_store: DryRunStore | None = None,
+    ) -> None:
         self._store = store
         self._dependencies = dependency_store
+        self._dry_runs = dry_run_store
 
     def build(self, run_id: str) -> dict[str, Any]:
         run = self._store.get_run(run_id)
@@ -21,9 +28,11 @@ class ReportService:
         changes = (
             self._dependencies.list_changes(snapshot.id) if self._dependencies and snapshot else []
         )
+        dry_run_report = self._dry_runs.get_report(run_id) if self._dry_runs else None
         return {
             "run": run.model_dump(mode="json"),
             "repository": repo.model_dump(mode="json") if repo else None,
+            "dry_run_report": (dry_run_report.model_dump(mode="json") if dry_run_report else None),
             "dependency_snapshot": (snapshot.model_dump(mode="json") if snapshot else None),
             "dependency_changes": [change.model_dump(mode="json") for change in changes],
             "candidates": [
@@ -63,14 +72,22 @@ class ReportService:
         run = report.get("run") or {}
         repo = report.get("repository") or {}
         pr = report.get("pull_request") or {}
+        dry_run = run.get("mode") == "dry_run"
+        heading = (
+            f"# Dry-Run Analysis: {run.get('id', 'unknown')}"
+            if dry_run
+            else f"# Run {run.get('id', 'unknown')}"
+        )
         lines = [
-            f"# Run {run.get('id', 'unknown')}",
+            heading,
             "",
             f"- Repository: {repo.get('owner', '')}/{repo.get('name', '')}",
+            f"- Mode: {'dry-run' if dry_run else 'real'}",
             f"- Status: {run.get('status', '')}",
             f"- Outcome: {run.get('outcome') or 'pending'}",
+            f"- Analysis outcome: {run.get('analysis_outcome') or 'n/a'}",
             f"- Branch: {run.get('branch_name') or 'n/a'}",
-            f"- Draft PR: {pr.get('url') or 'not created'}",
+            f"- Draft PR: {(pr.get('url') if not dry_run else None) or 'not created'}",
             f"- Created: {run.get('created_at', '')}",
             f"- Finished: {run.get('finished_at') or 'pending'}",
             "",
@@ -124,6 +141,21 @@ class ReportService:
                         f" -> {change.get('new_version') or 'removed'} "
                         f"[{change.get('churn_class')}]" + (f" chain={chain}" if chain else "")
                     )
+        dry_report = report.get("dry_run_report")
+        if dry_report:
+            preview = dry_report.get("delivery_preview") or {}
+            lines.extend(
+                [
+                    "",
+                    "## Delivery preview",
+                    f"- Title: {preview.get('title')}",
+                    f"- Proposed branch: {preview.get('branch_name')}",
+                    f"- Base branch: {preview.get('base_branch')}",
+                    f"- Outcome: {dry_report.get('outcome')}",
+                    f"- Duration: {dry_report.get('duration_seconds')}s",
+                    "- No Draft PR was created; this is a preview only.",
+                ]
+            )
         lines.extend(["", "## Human decisions"])
         for decision in report.get("decisions", []):
             lines.append(

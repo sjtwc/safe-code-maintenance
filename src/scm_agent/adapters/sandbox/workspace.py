@@ -5,7 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from scm_agent.domain.errors import ConflictError, PolicyError, SandboxError
+from scm_agent.domain.errors import ConflictError, DryRunViolationError, PolicyError, SandboxError
 
 _IGNORED_SANDBOX_PATHS = (
     ".sandbox-venv/",
@@ -52,10 +52,13 @@ def authenticated_url(url: str, token: str | None) -> str:
 
 
 class GitWorkspace:
-    def __init__(self, root: Path, *, run_id: str, branch_name: str) -> None:
+    def __init__(
+        self, root: Path, *, run_id: str, branch_name: str, read_only: bool = False
+    ) -> None:
         self.root = root.resolve()
         self.run_id = run_id
         self.branch_name = branch_name
+        self.read_only = read_only
         self.base_sha: str | None = None
         self.repo = self.root / "repo"
         self._token: str | None = None
@@ -79,14 +82,24 @@ class GitWorkspace:
         additions = "\n".join(_IGNORED_SANDBOX_PATHS)
         exclude.write_text(f"{existing.rstrip()}\n{additions}\n", encoding="utf-8")
 
+    def _require_writable(self, operation: str) -> None:
+        if self.read_only:
+            raise DryRunViolationError(
+                f"Dry-run workspace cannot perform {operation}",
+                details={"operation": operation, "run_id": self.run_id},
+            )
+
     def add_remote(self, name: str, url: str) -> None:
+        self._require_writable("add_remote")
         _run_git(["remote", "add", name, url], cwd=self.repo, check=False)
 
     def set_remote(self, name: str, url: str) -> None:
+        self._require_writable("set_remote")
         _run_git(["remote", "remove", name], cwd=self.repo, check=False)
         _run_git(["remote", "add", name, url], cwd=self.repo)
 
     def create_branch(self) -> None:
+        self._require_writable("create_branch")
         _run_git(["switch", "-c", self.branch_name], cwd=self.repo)
 
     def write_files(self, files: dict[str, str]) -> None:
@@ -99,11 +112,13 @@ class GitWorkspace:
             target.write_text(content, encoding="utf-8")
 
     def commit(self, message: str) -> str:
+        self._require_writable("commit")
         _run_git(["add", "-A"], cwd=self.repo)
         _run_git(["commit", "-m", message], cwd=self.repo, check=False)
         return self.current_sha()
 
     def push(self, fork_url: str) -> None:
+        self._require_writable("push")
         _run_git(
             ["push", authenticated_url(fork_url, self._token), self.branch_name],
             cwd=self.repo,
@@ -155,8 +170,13 @@ class WorkspaceManager:
         self.root = root
         self.root.mkdir(parents=True, exist_ok=True)
 
-    def create(self, run_id: str, branch_name: str) -> GitWorkspace:
-        workspace = GitWorkspace(self.root / run_id, run_id=run_id, branch_name=branch_name)
+    def create(self, run_id: str, branch_name: str, *, read_only: bool = False) -> GitWorkspace:
+        workspace = GitWorkspace(
+            self.root / run_id,
+            run_id=run_id,
+            branch_name=branch_name,
+            read_only=read_only,
+        )
         if workspace.root.exists():
             shutil.rmtree(workspace.root, ignore_errors=True)
         return workspace

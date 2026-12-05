@@ -214,3 +214,39 @@ def test_report_includes_dependency_evidence(store: SqliteStore) -> None:
     assert "## Dependency evidence" in markdown
     assert "requests 2.31.0 -> 2.32.0" in markdown
     assert "chain=requests" in markdown
+
+
+def test_report_labels_dry_run_and_hides_pr(store: SqliteStore) -> None:
+    from scm_agent.adapters.persistence.dry_run_store import DryRunStore
+    from scm_agent.domain.dry_run import DeliveryPreview, DryRunReport
+    from scm_agent.domain.enums import DryRunOutcome, RunMode
+
+    _repo, run = _seed(store)
+    store.update_run(run.id, mode=RunMode.DRY_RUN.value, analysis_outcome="analysis_completed")
+    dry_runs = DryRunStore(store.factory)
+    dry_runs.add_report(
+        DryRunReport(
+            id=str(uuid.uuid4()),
+            run_id=run.id,
+            mode=RunMode.DRY_RUN,
+            outcome=DryRunOutcome.ANALYSIS_COMPLETED,
+            duration_seconds=42,
+            delivery_preview=DeliveryPreview(
+                title="fix(deps): bump demo to 2.0.0",
+                body="> **DRY RUN**\n",
+                branch_name="agent/run-test",
+                base_branch="main",
+            ),
+            report={"mode": "dry_run", "delivery": None},
+            created_at=utc_now(),
+        )
+    )
+    service = ReportService(store, dry_run_store=dry_runs)
+    report = service.build(run.id)
+    assert report["dry_run_report"]["outcome"] == "analysis_completed"
+    assert report["dry_run_report"]["delivery_preview"]["is_preview"] is True
+    markdown = service.render_markdown(report)
+    assert "# Dry-Run Analysis:" in markdown
+    assert "## Delivery preview" in markdown
+    assert "No Draft PR was created" in markdown
+    assert "https://example.test" not in markdown

@@ -6,6 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
+from scm_agent.domain.enums import RunMode
 from scm_agent.domain.models import utc_now
 
 _TIME_PATTERN = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
@@ -106,6 +107,7 @@ class Schedule(BaseModel):
     repository_id: str | None = None
     group_id: str | None = None
     goal: str = "auto"
+    mode: RunMode = RunMode.REAL
     state: ScheduleState = ScheduleState.PAUSED
     next_run_at: str | None = None
     last_run_at: str | None = None
@@ -139,6 +141,7 @@ class ScheduledBatch(BaseModel):
     id: str
     schedule_id: str
     goal: str = "auto"
+    mode: RunMode = RunMode.REAL
     occurrence_at: str | None = None
     trigger: BatchTrigger
     status: BatchStatus = BatchStatus.QUEUED
@@ -151,6 +154,9 @@ class ScheduledBatch(BaseModel):
     running_count: int = Field(default=0, ge=0)
     awaiting_human_count: int = Field(default=0, ge=0)
     succeeded_count: int = Field(default=0, ge=0)
+    analyzed_count: int = Field(default=0, ge=0)
+    no_candidate_count: int = Field(default=0, ge=0)
+    guardrail_blocked_count: int = Field(default=0, ge=0)
     failed_count: int = Field(default=0, ge=0)
     skipped_count: int = Field(default=0, ge=0)
     cancelled_count: int = Field(default=0, ge=0)
@@ -220,6 +226,7 @@ def new_schedule(
     time_of_day: str | None = None,
     weekday: int | None = None,
     goal: str = "auto",
+    mode: RunMode = RunMode.REAL,
 ) -> Schedule:
     now = utc_now()
     return Schedule(
@@ -234,6 +241,7 @@ def new_schedule(
         repository_id=repository_id,
         group_id=group_id,
         goal=goal,
+        mode=mode,
         created_by=created_by,
         created_at=now,
         updated_at=now,

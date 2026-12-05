@@ -10,9 +10,11 @@ from scm_agent.domain.enums import (
     ActorType,
     CandidateKind,
     DecisionAction,
+    DryRunOutcome,
     GuardrailStatus,
     PullRequestState,
     RiskLevel,
+    RunMode,
     RunOutcome,
     RunStatus,
     ValidationPhase,
@@ -47,6 +49,8 @@ class MaintenanceRun(BaseModel):
     status: RunStatus = RunStatus.QUEUED
     outcome: RunOutcome | None = None
     trigger: str = "manual"
+    mode: RunMode = RunMode.REAL
+    analysis_outcome: DryRunOutcome | None = None
     requested_by: str
     base_branch: str
     base_sha: str | None = None
