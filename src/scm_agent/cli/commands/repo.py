@@ -4,6 +4,13 @@ import typer
 
 from scm_agent.cli.context import AppContext
 from scm_agent.cli.output import emit, fail
+from scm_agent.domain.enums import DiagnosticStatus
+from scm_agent.services.diagnostic_report import (
+    fleet_payload,
+    render_fleet,
+    render_repository,
+    repository_payload,
+)
 
 
 def _ctx(ctx: typer.Context) -> AppContext:
@@ -89,3 +96,65 @@ def remove(ctx: typer.Context, repository: str = typer.Argument(...)) -> None:
         raise typer.Exit(7)
     app.store.remove_repository(record.id)
     typer.echo(f"Removed {owner}/{name}")
+
+
+def _diagnostic_exit(status: DiagnosticStatus) -> int:
+    return {
+        DiagnosticStatus.READY: 0,
+        DiagnosticStatus.READY_WITH_WARNINGS: 2,
+        DiagnosticStatus.UNAVAILABLE: 3,
+        DiagnosticStatus.BLOCKED: 4,
+    }[status]
+
+
+@repo_app.command("doctor")
+def doctor(
+    ctx: typer.Context,
+    repository: str | None = typer.Argument(None, help="owner/name"),
+    group: str | None = typer.Option(None, "--group", help="Existing repository group"),
+    goal: str = typer.Option("auto", "--goal", help="auto, deps, or bug"),
+    check: list[str] | None = typer.Option(None, "--check", help="Check command"),
+    save: bool = typer.Option(False, "--save", help="Retain a redacted report"),
+    timeout: int | None = typer.Option(None, "--timeout", help="Per-repository timeout"),
+) -> None:
+    app = _ctx(ctx)
+    if bool(repository) == bool(group):
+        raise typer.BadParameter("Provide exactly one of a repository or --group")
+    if goal not in {"auto", "deps", "bug"}:
+        raise typer.BadParameter("--goal must be auto, deps, or bug")
+    try:
+        if group:
+            summary = app.diagnostic_service.diagnose_group(
+                group,
+                goal=goal,
+                check_commands=check or [],
+                save=save,
+                timeout_seconds=timeout,
+            )
+            if app.json_output:
+                emit(fleet_payload(summary), as_json=True)
+            else:
+                typer.echo(render_fleet(summary))
+            raise typer.Exit(_diagnostic_exit(summary.status))
+        assert repository is not None
+        owner, name = _split(repository)
+        report = app.diagnostic_service.diagnose_repository(
+            owner,
+            name,
+            goal=goal,
+            check_commands=check or [],
+            save=save,
+            timeout_seconds=timeout,
+        )
+    except typer.Exit:
+        raise
+    except Exception as exc:
+        if hasattr(exc, "to_dict"):
+            fail(exc)  # type: ignore[arg-type]
+            raise typer.Exit(getattr(exc, "exit_code", 1)) from None
+        raise
+    if app.json_output:
+        emit(repository_payload(report), as_json=True)
+    else:
+        typer.echo(render_repository(report))
+    raise typer.Exit(_diagnostic_exit(report.status))

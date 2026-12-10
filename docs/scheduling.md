@@ -78,6 +78,8 @@ validation and external schedulers.
 - Dry-run schedules (`--mode dry_run`) produce per-repository analysis reports and never open Draft
   PRs. Batch summaries expose analyzed, no-candidate, and guardrail-blocked counts. See
   `docs/dry-run.md` for details.
+- Run `scm-agent repo doctor --group <name>` before enabling schedules to verify readiness. See
+  `docs/diagnostics.md`.
 
 ## Time zones and DST
 

@@ -56,6 +56,18 @@ class Settings(BaseSettings):
     dependency_tool_timeout_seconds: int = Field(
         default=300, gt=0, validation_alias="SCM_DEPENDENCY_TOOL_TIMEOUT_SECONDS"
     )
+    max_repository_lines: int = Field(
+        default=50000, gt=0, validation_alias="SCM_MAX_REPOSITORY_LINES"
+    )
+    diagnostic_timeout_seconds: int = Field(
+        default=120, gt=0, validation_alias="SCM_DIAGNOSTIC_TIMEOUT_SECONDS"
+    )
+    diagnostic_max_scan_files: int = Field(
+        default=2000, gt=0, validation_alias="SCM_DIAGNOSTIC_MAX_SCAN_FILES"
+    )
+    diagnostic_max_parallel: int = Field(
+        default=4, gt=0, validation_alias="SCM_DIAGNOSTIC_MAX_PARALLEL"
+    )
     max_repair_attempts: int = Field(default=1, validation_alias="MAX_REPAIR_ATTEMPTS")
     allowed_change_kinds_raw: str = Field(
         default="dependency_upgrade,bug_fix", validation_alias="SCM_ALLOWED_CHANGE_KINDS"

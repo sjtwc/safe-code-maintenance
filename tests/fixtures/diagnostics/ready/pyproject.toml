@@ -1,0 +1,7 @@
+[project]
+name = "ready-fixture"
+version = "0.1.0"
+dependencies = ["packaging>=24.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

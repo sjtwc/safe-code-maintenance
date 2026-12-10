@@ -100,6 +100,21 @@ report includes the proposed diff, risk, validation, guardrails, duration, and a
 Draft PR preview. Dry-run is also available for schedules and multi-repository batches. See
 `docs/dry-run.md` for outcomes, cleanup, and failure codes.
 
+## Onboarding diagnostics
+
+Check whether a repository is ready before registering or scheduling it:
+
+```bash
+uv run scm-agent repo doctor owner/name
+uv run scm-agent repo doctor owner/name --goal deps --json
+uv run scm-agent repo doctor --group nightly
+```
+
+Diagnostics are read-only: they create no registration, fork, branch, commit, push, PR, or
+configuration change, and they do not run repository code or the model. The report returns `ready`,
+`ready_with_warnings`, `blocked`, or `unavailable` with stable check IDs, reasons, and remediation.
+See `docs/diagnostics.md` for the check catalog and fleet behavior.
+
 ## Development
 
 ```bash

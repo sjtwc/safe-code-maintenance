@@ -664,3 +664,70 @@ class DryRunReportRow(Base):
         ),
         Index("ix_dry_run_reports_created", "created_at"),
     )
+
+
+class DiagnosticRunRow(Base):
+    __tablename__ = "diagnostic_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    scope_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    repository_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("repository_connections.id"), nullable=True
+    )
+    group_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("repository_groups.id"), nullable=True
+    )
+    target_label: Mapped[str] = mapped_column(String(512), nullable=False)
+    goal: Mapped[str] = mapped_column(String(16), nullable=False, default="auto")
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    started_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    finished_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    report_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("scope_type IN ('repository','group')", name="ck_diagnostic_scope"),
+        CheckConstraint("goal IN ('auto','deps','bug')", name="ck_diagnostic_goal"),
+        CheckConstraint(
+            "status IN ('ready','ready_with_warnings','blocked','unavailable')",
+            name="ck_diagnostic_status",
+        ),
+        CheckConstraint("duration_seconds >= 0", name="ck_diagnostic_duration"),
+        CheckConstraint(
+            "(scope_type = 'repository' AND group_id IS NULL) OR "
+            "(scope_type = 'group' AND group_id IS NOT NULL AND repository_id IS NULL)",
+            name="ck_diagnostic_scope_target",
+        ),
+        Index("ix_diagnostic_runs_created", "created_at"),
+        Index("ix_diagnostic_runs_repository", "repository_id"),
+        Index("ix_diagnostic_runs_group", "group_id"),
+    )
+
+
+class DiagnosticAuditEventRow(Base):
+    __tablename__ = "diagnostic_audit_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    diagnostic_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("diagnostic_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    actor_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    actor_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    occurred_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    details_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+
+    __table_args__ = (
+        CheckConstraint(
+            "action IN ('diagnostic.started','diagnostic.completed',"
+            "'diagnostic.failed','diagnostic.unavailable')",
+            name="ck_diagnostic_audit_action",
+        ),
+        CheckConstraint("actor_type IN ('human','system')", name="ck_diagnostic_audit_actor"),
+        Index(
+            "ix_diagnostic_audit_diagnostic",
+            "diagnostic_id",
+            "occurred_at",
+        ),
+    )

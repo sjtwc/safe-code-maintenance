@@ -162,8 +162,10 @@ One row per diagnostic request.
 
 Constraints and indexes:
 
-- `CHECK ((scope_type = 'repository' AND repository_id IS NOT NULL AND group_id IS NULL) OR
+- `CHECK ((scope_type = 'repository' AND group_id IS NULL) OR
   (scope_type = 'group' AND group_id IS NOT NULL AND repository_id IS NULL))`
+- `repository_id` is null for a repository that is not registered; the report records the observed
+  registration state instead.
 - `CREATE INDEX ix_diagnostic_runs_created ON diagnostic_runs(created_at);`
 - `CREATE INDEX ix_diagnostic_runs_repository ON diagnostic_runs(repository_id);`
 - `CREATE INDEX ix_diagnostic_runs_group ON diagnostic_runs(group_id);`

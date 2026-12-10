@@ -190,3 +190,7 @@ class ValidationBlockedError(CheckValidationError):
 
 class DryRunViolationError(PolicyError):
     code = "dry_run_violation"
+
+
+class DiagnosticReadOnlyError(PolicyError):
+    code = "diagnostic_read_only"

@@ -44,6 +44,22 @@ scm-agent schedule create evaluation --group nightly --daily 09:00 --mode dry_ru
   a repository to real runs.
 - See `docs/dry-run.md` for the full report, cleanup, and failure-code contract.
 
+## Onboarding diagnostics
+
+```bash
+scm-agent repo doctor owner/name
+scm-agent repo doctor owner/name --json
+scm-agent repo doctor --group nightly
+scm-agent repo doctor owner/name --save
+```
+
+- Read-only: no registration, fork, branch, commit, push, PR, configuration, repository code, or
+  model call.
+- Exit codes: `0` ready, `2` ready-with-warnings, `3` unavailable, `4` blocked.
+- Use the ordered `next_actions` in the report to fix blockers before registering or scheduling.
+- A `ready` result is a preflight, not approval or delivery authorization.
+- See `docs/diagnostics.md` for the check catalog and configuration bounds.
+
 ## Scheduled runs
 
 ```bash

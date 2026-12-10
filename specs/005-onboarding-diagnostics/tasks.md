@@ -24,9 +24,9 @@ Single Python project: `src/scm_agent/` and `tests/` at repository root.
 
 **Purpose**: Add deterministic diagnostic fixtures, test skeletons, and configuration bounds.
 
-- [ ] T001 Create `tests/fixtures/diagnostics.py` with local repository builders and a fake read-only host helper, plus fixture repositories under `tests/fixtures/diagnostics/` for `ready/`, `no_checks/`, `inconsistent_uv/`, `mixed_lockfiles/`, `secret/`, and `busy/`
-- [ ] T002 [P] Create test module files `tests/unit/services/test_diagnostic_service.py`, `tests/unit/services/test_diagnostic_checks.py`, `tests/unit/adapters/test_diagnostic_store.py`, `tests/contract/test_cli_repo_doctor.py`, `tests/integration/test_diagnostic_ready.py`, `tests/integration/test_diagnostic_blocked.py`, `tests/integration/test_diagnostic_fleet.py`, `tests/e2e/test_diagnostic_flow.py`, and `tests/security/test_diagnostic_redaction.py`
-- [ ] T003 [P] Add diagnostic settings to `src/scm_agent/config.py`: `max_repository_lines` (default 50000, `gt=0`), `diagnostic_timeout_seconds` (default 120, `gt=0`), `diagnostic_max_scan_files` (default 2000, `gt=0`), and `diagnostic_max_parallel` (default 4, `gt=0`), each with an `SCM_*` alias
+- [X] T001 Create `tests/fixtures/diagnostics.py` with local repository builders and a fake read-only host helper, plus fixture repositories under `tests/fixtures/diagnostics/` for `ready/`, `no_checks/`, `inconsistent_uv/`, `mixed_lockfiles/`, `secret/`, and `busy/`
+- [X] T002 [P] Create test module files `tests/unit/services/test_diagnostic_service.py`, `tests/unit/services/test_diagnostic_checks.py`, `tests/unit/adapters/test_diagnostic_store.py`, `tests/contract/test_cli_repo_doctor.py`, `tests/integration/test_diagnostic_ready.py`, `tests/integration/test_diagnostic_blocked.py`, `tests/integration/test_diagnostic_fleet.py`, `tests/e2e/test_diagnostic_flow.py`, and `tests/security/test_diagnostic_redaction.py`
+- [X] T003 [P] Add diagnostic settings to `src/scm_agent/config.py`: `max_repository_lines` (default 50000, `gt=0`), `diagnostic_timeout_seconds` (default 120, `gt=0`), `diagnostic_max_scan_files` (default 2000, `gt=0`), and `diagnostic_max_parallel` (default 4, `gt=0`), each with an `SCM_*` alias
 
 ---
 
@@ -36,20 +36,20 @@ Single Python project: `src/scm_agent/` and `tests/` at repository root.
 
 **⚠️ CRITICAL**: Complete Phase 1 and Phase 2 before starting any user story.
 
-- [ ] T004 Add `DiagnosticScope` (`repository`, `group`), `DiagnosticStatus` (`ready`, `ready_with_warnings`, `blocked`, `unavailable`), `DiagnosticSeverity` (`info`, `warning`, `blocking`), and `DiagnosticCheckStatus` (`pass`, `warn`, `fail`, `skip`) to `src/scm_agent/domain/enums.py`
-- [ ] T005 Create `src/scm_agent/domain/diagnostics.py` with `DiagnosticRequest`, `DiagnosticCheck`, `RepositoryDiagnostic`, and `FleetDiagnosticSummary`; enforce unique check IDs, remediation required for `warn`/`fail`, a reason for every non-pass, `skip` naming its prerequisite, `blocked` requiring at least one blocking fail, and `ready` requiring no warnings or blocking fails
-- [ ] T006 [P] Add `DiagnosticRunRow` and `DiagnosticAuditEventRow` to `src/scm_agent/adapters/persistence/models.py`; quote the constraints: `scope_type IN ('repository','group')`, `goal IN ('auto','deps','bug')`, `duration_seconds >= 0`, scope target consistency (`repository` requires `repository_id` and no `group_id`; `group` requires `group_id` and no `repository_id`), and audit actions `diagnostic.started`, `diagnostic.completed`, `diagnostic.failed`, `diagnostic.unavailable`
-- [ ] T007 Create `migrations/versions/0005_onboarding_diagnostics.py` with revision `0005_onboarding_diagnostics` and `down_revision = "0004_dry_run_mode"`; create `diagnostic_runs` and `diagnostic_audit_events`, make the upgrade idempotent, and drop both tables in `downgrade()`
-- [ ] T008 Create `src/scm_agent/adapters/persistence/diagnostic_store.py` with `add_run`, `get_run`, `update_run`, `add_audit_event`, and `list_audit_events`; store only redacted report JSON and cascade audit events with the diagnostic
-- [ ] T009 Add `DiagnosticReadOnlyError` with code `diagnostic_read_only` to `src/scm_agent/domain/errors.py`
-- [ ] T010 [P] Reuse `RemoteWriteGuard` as the diagnostic host guard and add a store-level registration mutation guard in `src/scm_agent/services/diagnostic_checks.py`; any forbidden write raises `DiagnosticReadOnlyError`
-- [ ] T011 Wire `DiagnosticStore` and a `diagnostic_service` property into `src/scm_agent/cli/context.py`
-- [ ] T012 [P] Add the ordered check catalog constants (IDs, titles, severities) to `src/scm_agent/services/diagnostic_checks.py`
-- [ ] T013 [P] Create `src/scm_agent/services/diagnostic_report.py` with human rendering, stable JSON serialization, next-action derivation, and the mandatory preflight caveat
-- [ ] T014 [P] Add the `repo doctor` command skeleton with `--repo`, `--group`, `--goal`, repeatable `--check`, `--json`, `--save`, and `--timeout` options to `src/scm_agent/cli/commands/repo.py`
-- [ ] T015 Add unit tests for enum/model validation, constraint enforcement, report persistence, and audit persistence in `tests/unit/adapters/test_diagnostic_store.py` and `tests/unit/services/test_diagnostic_checks.py`
-- [ ] T016 Add a contract test skeleton for the report JSON shape and exit codes in `tests/contract/test_cli_repo_doctor.py`
-- [ ] T017 Add a local-git diagnostic fixture harness that clones a read-only fixture and wraps a fake host in `tests/fixtures/diagnostics.py`
+- [X] T004 Add `DiagnosticScope` (`repository`, `group`), `DiagnosticStatus` (`ready`, `ready_with_warnings`, `blocked`, `unavailable`), `DiagnosticSeverity` (`info`, `warning`, `blocking`), and `DiagnosticCheckStatus` (`pass`, `warn`, `fail`, `skip`) to `src/scm_agent/domain/enums.py`
+- [X] T005 Create `src/scm_agent/domain/diagnostics.py` with `DiagnosticRequest`, `DiagnosticCheck`, `RepositoryDiagnostic`, and `FleetDiagnosticSummary`; enforce unique check IDs, remediation required for `warn`/`fail`, a reason for every non-pass, `skip` naming its prerequisite, `blocked` requiring at least one blocking fail, and `ready` requiring no warnings or blocking fails
+- [X] T006 [P] Add `DiagnosticRunRow` and `DiagnosticAuditEventRow` to `src/scm_agent/adapters/persistence/models.py`; quote the constraints: `scope_type IN ('repository','group')`, `goal IN ('auto','deps','bug')`, `duration_seconds >= 0`, scope target consistency (`repository` requires `repository_id` and no `group_id`; `group` requires `group_id` and no `repository_id`), and audit actions `diagnostic.started`, `diagnostic.completed`, `diagnostic.failed`, `diagnostic.unavailable`
+- [X] T007 Create `migrations/versions/0005_onboarding_diagnostics.py` with revision `0005_onboarding_diagnostics` and `down_revision = "0004_dry_run_mode"`; create `diagnostic_runs` and `diagnostic_audit_events`, make the upgrade idempotent, and drop both tables in `downgrade()`
+- [X] T008 Create `src/scm_agent/adapters/persistence/diagnostic_store.py` with `add_run`, `get_run`, `update_run`, `add_audit_event`, and `list_audit_events`; store only redacted report JSON and cascade audit events with the diagnostic
+- [X] T009 Add `DiagnosticReadOnlyError` with code `diagnostic_read_only` to `src/scm_agent/domain/errors.py`
+- [X] T010 [P] Reuse `RemoteWriteGuard` as the diagnostic host guard and add a store-level registration mutation guard in `src/scm_agent/services/diagnostic_checks.py`; any forbidden write raises `DiagnosticReadOnlyError`
+- [X] T011 Wire `DiagnosticStore` and a `diagnostic_service` property into `src/scm_agent/cli/context.py`
+- [X] T012 [P] Add the ordered check catalog constants (IDs, titles, severities) to `src/scm_agent/services/diagnostic_checks.py`
+- [X] T013 [P] Create `src/scm_agent/services/diagnostic_report.py` with human rendering, stable JSON serialization, next-action derivation, and the mandatory preflight caveat
+- [X] T014 [P] Add the `repo doctor` command skeleton with `--repo`, `--group`, `--goal`, repeatable `--check`, `--json`, `--save`, and `--timeout` options to `src/scm_agent/cli/commands/repo.py`
+- [X] T015 Add unit tests for enum/model validation, constraint enforcement, report persistence, and audit persistence in `tests/unit/adapters/test_diagnostic_store.py` and `tests/unit/services/test_diagnostic_checks.py`
+- [X] T016 Add a contract test skeleton for the report JSON shape and exit codes in `tests/contract/test_cli_repo_doctor.py`
+- [X] T017 Add a local-git diagnostic fixture harness that clones a read-only fixture and wraps a fake host in `tests/fixtures/diagnostics.py`
 
 **Checkpoint**: Foundation ready — report models, persistence, guards, and CLI/report scaffolding exist for every story.
 
@@ -63,23 +63,23 @@ Single Python project: `src/scm_agent/` and `tests/` at repository root.
 
 ### Tests for User Story 1 (write first, confirm they fail)
 
-- [ ] T018 [P] [US1] Unit-test access, registration, and size checks in `tests/unit/services/test_diagnostic_checks.py`
-- [ ] T019 [P] [US1] Unit-test check discovery, configuration, and readiness-caveat checks in `tests/unit/services/test_diagnostic_checks.py`
-- [ ] T020 [P] [US1] Unit-test overall aggregation for ready, ready-with-warnings, blocked, and unavailable in `tests/unit/services/test_diagnostic_service.py`
-- [ ] T021 [P] [US1] Integration-test the ready and no-checks fixtures end to end in `tests/integration/test_diagnostic_ready.py`
-- [ ] T022 [P] [US1] End-to-end-test the single-repository human-readable CLI output in `tests/e2e/test_diagnostic_flow.py`
+- [X] T018 [P] [US1] Unit-test access, registration, and size checks in `tests/unit/services/test_diagnostic_checks.py`
+- [X] T019 [P] [US1] Unit-test check discovery, configuration, and readiness-caveat checks in `tests/unit/services/test_diagnostic_checks.py`
+- [X] T020 [P] [US1] Unit-test overall aggregation for ready, ready-with-warnings, blocked, and unavailable in `tests/unit/services/test_diagnostic_service.py`
+- [X] T021 [P] [US1] Integration-test the ready and no-checks fixtures end to end in `tests/integration/test_diagnostic_ready.py`
+- [X] T022 [P] [US1] End-to-end-test the single-repository human-readable CLI output in `tests/e2e/test_diagnostic_flow.py`
 
 ### Implementation for User Story 1
 
-- [ ] T023 [US1] Implement `DiagnosticService` request handling, read-only clone, ordered check execution, and cleanup in `src/scm_agent/services/diagnostic_service.py`
-- [ ] T024 [US1] Implement the `access` check using `RepositoryHost.verify_access` and the default branch in `src/scm_agent/services/diagnostic_checks.py`
-- [ ] T025 [US1] Implement the `registration` check for unregistered, registered-active, and registered-inactive states in `src/scm_agent/services/diagnostic_checks.py`
-- [ ] T026 [US1] Implement the `size` check by counting tracked, non-binary lines from the clone and comparing to `max_repository_lines` in `src/scm_agent/services/diagnostic_checks.py`
-- [ ] T027 [US1] Implement the `checks` check using `CheckDiscovery.discover` in `src/scm_agent/services/diagnostic_checks.py`
-- [ ] T028 [US1] Implement the `configuration` check for GitHub and model configuration presence by goal in `src/scm_agent/services/diagnostic_checks.py`
-- [ ] T029 [US1] Implement the `readiness_caveat` check and overall status aggregation in `src/scm_agent/services/diagnostic_service.py`
-- [ ] T030 [US1] Implement the single-repository CLI flow, exit codes `0`/`2`/`3`/`4`, and human rendering in `src/scm_agent/cli/commands/repo.py`
-- [ ] T031 [US1] Persist the single-repository diagnostic run and `diagnostic.started`/`diagnostic.completed` audit events in `src/scm_agent/services/diagnostic_service.py`
+- [X] T023 [US1] Implement `DiagnosticService` request handling, read-only clone, ordered check execution, and cleanup in `src/scm_agent/services/diagnostic_service.py`
+- [X] T024 [US1] Implement the `access` check using `RepositoryHost.verify_access` and the default branch in `src/scm_agent/services/diagnostic_checks.py`
+- [X] T025 [US1] Implement the `registration` check for unregistered, registered-active, and registered-inactive states in `src/scm_agent/services/diagnostic_checks.py`
+- [X] T026 [US1] Implement the `size` check by counting tracked, non-binary lines from the clone and comparing to `max_repository_lines` in `src/scm_agent/services/diagnostic_checks.py`
+- [X] T027 [US1] Implement the `checks` check using `CheckDiscovery.discover` in `src/scm_agent/services/diagnostic_checks.py`
+- [X] T028 [US1] Implement the `configuration` check for GitHub and model configuration presence by goal in `src/scm_agent/services/diagnostic_checks.py`
+- [X] T029 [US1] Implement the `readiness_caveat` check and overall status aggregation in `src/scm_agent/services/diagnostic_service.py`
+- [X] T030 [US1] Implement the single-repository CLI flow, exit codes `0`/`2`/`3`/`4`, and human rendering in `src/scm_agent/cli/commands/repo.py`
+- [X] T031 [US1] Persist the single-repository diagnostic run and `diagnostic.started`/`diagnostic.completed` audit events in `src/scm_agent/services/diagnostic_service.py`
 
 **Checkpoint**: User Story 1 is fully functional and independently testable for ready, blocked, and unavailable repositories.
 
@@ -93,21 +93,21 @@ Single Python project: `src/scm_agent/` and `tests/` at repository root.
 
 ### Tests for User Story 2 (write first, confirm they fail)
 
-- [ ] T032 [P] [US2] Unit-test the `dependencies` check for manifest-only, mixed-manager, malformed, and inconsistent setups in `tests/unit/services/test_diagnostic_checks.py`
-- [ ] T033 [P] [US2] Unit-test the `secrets` and `protected_paths` checks, including scan truncation and redaction, in `tests/unit/services/test_diagnostic_checks.py`
-- [ ] T034 [P] [US2] Unit-test next-action ordering, deduplication, and remediation requirements in `tests/unit/services/test_diagnostic_checks.py`
-- [ ] T035 [P] [US2] Contract-test the JSON report shape and exit-code mapping in `tests/contract/test_cli_repo_doctor.py`
-- [ ] T036 [P] [US2] Security-test that tokens, credentials, private URLs, and secret values never reach output, persistence, or `--save` artifacts in `tests/security/test_diagnostic_redaction.py`
+- [X] T032 [P] [US2] Unit-test the `dependencies` check for manifest-only, mixed-manager, malformed, and inconsistent setups in `tests/unit/services/test_diagnostic_checks.py`
+- [X] T033 [P] [US2] Unit-test the `secrets` and `protected_paths` checks, including scan truncation and redaction, in `tests/unit/services/test_diagnostic_checks.py`
+- [X] T034 [P] [US2] Unit-test next-action ordering, deduplication, and remediation requirements in `tests/unit/services/test_diagnostic_checks.py`
+- [X] T035 [P] [US2] Contract-test the JSON report shape and exit-code mapping in `tests/contract/test_cli_repo_doctor.py`
+- [X] T036 [P] [US2] Security-test that tokens, credentials, private URLs, and secret values never reach output, persistence, or `--save` artifacts in `tests/security/test_diagnostic_redaction.py`
 
 ### Implementation for User Story 2
 
-- [ ] T037 [US2] Implement the `dependencies` check using the existing dependency detector in `src/scm_agent/services/diagnostic_checks.py`
-- [ ] T038 [US2] Implement the `protected_paths` informational check in `src/scm_agent/services/diagnostic_checks.py`
-- [ ] T039 [US2] Implement the bounded `secrets` check with a truncation warning at `diagnostic_max_scan_files` in `src/scm_agent/services/diagnostic_checks.py`
-- [ ] T040 [US2] Implement the `active_work` and `agent_branches` warning checks in `src/scm_agent/services/diagnostic_checks.py`
-- [ ] T041 [US2] Implement the remediation catalog plus ordered, deduplicated `next_actions` in `src/scm_agent/services/diagnostic_report.py`
-- [ ] T042 [US2] Implement `--json` output and the redacted `--save` report artifact in `src/scm_agent/cli/commands/repo.py` and `src/scm_agent/services/diagnostic_report.py`
-- [ ] T043 [US2] Persist the redacted report JSON and audit details in `src/scm_agent/services/diagnostic_service.py`
+- [X] T037 [US2] Implement the `dependencies` check using the existing dependency detector in `src/scm_agent/services/diagnostic_checks.py`
+- [X] T038 [US2] Implement the `protected_paths` informational check in `src/scm_agent/services/diagnostic_checks.py`
+- [X] T039 [US2] Implement the bounded `secrets` check with a truncation warning at `diagnostic_max_scan_files` in `src/scm_agent/services/diagnostic_checks.py`
+- [X] T040 [US2] Implement the `active_work` and `agent_branches` warning checks in `src/scm_agent/services/diagnostic_checks.py`
+- [X] T041 [US2] Implement the remediation catalog plus ordered, deduplicated `next_actions` in `src/scm_agent/services/diagnostic_report.py`
+- [X] T042 [US2] Implement `--json` output and the redacted `--save` report artifact in `src/scm_agent/cli/commands/repo.py` and `src/scm_agent/services/diagnostic_report.py`
+- [X] T043 [US2] Persist the redacted report JSON and audit details in `src/scm_agent/services/diagnostic_service.py`
 
 **Checkpoint**: A blocked or warning report is sufficient to decide what to fix and whether to onboard.
 
@@ -121,20 +121,20 @@ Single Python project: `src/scm_agent/` and `tests/` at repository root.
 
 ### Tests for User Story 3 (write first, confirm they fail)
 
-- [ ] T044 [P] [US3] Unit-test fleet summary aggregation and count invariants in `tests/unit/services/test_diagnostic_service.py`
-- [ ] T045 [P] [US3] Unit-test isolation for missing, inactive, and unauthorized repositories in `tests/unit/services/test_diagnostic_service.py`
-- [ ] T046 [P] [US3] Integration-test a fleet with mixed outcomes in `tests/integration/test_diagnostic_fleet.py`
-- [ ] T047 [P] [US3] End-to-end-test group doctor human and JSON output in `tests/e2e/test_diagnostic_flow.py`
+- [X] T044 [P] [US3] Unit-test fleet summary aggregation and count invariants in `tests/unit/services/test_diagnostic_service.py`
+- [X] T045 [P] [US3] Unit-test isolation for missing, inactive, and unauthorized repositories in `tests/unit/services/test_diagnostic_service.py`
+- [X] T046 [P] [US3] Integration-test a fleet with mixed outcomes in `tests/integration/test_diagnostic_fleet.py`
+- [X] T047 [P] [US3] End-to-end-test group doctor human and JSON output in `tests/e2e/test_diagnostic_flow.py`
 
 ### Implementation for User Story 3
 
-- [ ] T048 [US3] Implement group scope resolution with deterministic repository ordering in `src/scm_agent/services/diagnostic_service.py`
-- [ ] T049 [US3] Implement the per-repository loop so a failure produces an `unavailable` report without stopping the fleet in `src/scm_agent/services/diagnostic_service.py`
-- [ ] T050 [US3] Implement fleet summary counts and overall fleet status in `src/scm_agent/services/diagnostic_report.py`
-- [ ] T051 [US3] Implement the `--group` CLI flow and errors for missing/empty groups in `src/scm_agent/cli/commands/repo.py`
-- [ ] T052 [US3] Implement bounded concurrency, per-repository timeout, and skipped/unavailable reasons in `src/scm_agent/services/diagnostic_service.py`
-- [ ] T053 [US3] Persist the fleet report and audit events in `src/scm_agent/services/diagnostic_service.py`
-- [ ] T054 [US3] Ensure group diagnostics record the group target label and never change group membership or registration in `src/scm_agent/services/diagnostic_service.py`
+- [X] T048 [US3] Implement group scope resolution with deterministic repository ordering in `src/scm_agent/services/diagnostic_service.py`
+- [X] T049 [US3] Implement the per-repository loop so a failure produces an `unavailable` report without stopping the fleet in `src/scm_agent/services/diagnostic_service.py`
+- [X] T050 [US3] Implement fleet summary counts and overall fleet status in `src/scm_agent/services/diagnostic_report.py`
+- [X] T051 [US3] Implement the `--group` CLI flow and errors for missing/empty groups in `src/scm_agent/cli/commands/repo.py`
+- [X] T052 [US3] Implement bounded concurrency, per-repository timeout, and skipped/unavailable reasons in `src/scm_agent/services/diagnostic_service.py`
+- [X] T053 [US3] Persist the fleet report and audit events in `src/scm_agent/services/diagnostic_service.py`
+- [X] T054 [US3] Ensure group diagnostics record the group target label and never change group membership or registration in `src/scm_agent/services/diagnostic_service.py`
 
 **Checkpoint**: Fleet diagnostics work independently and isolate failures.
 
@@ -148,20 +148,20 @@ Single Python project: `src/scm_agent/` and `tests/` at repository root.
 
 ### Tests for User Story 4 (write first, confirm they fail)
 
-- [ ] T055 [P] [US4] Contract-test no registration, fork, branch, commit, push, PR, review, or configuration write with a write-capable host in `tests/integration/test_diagnostic_ready.py`
-- [ ] T056 [P] [US4] Integration-test unchanged registration list and upstream default-branch SHA in `tests/integration/test_diagnostic_ready.py`
-- [ ] T057 [P] [US4] Unit-test workspace cleanup on success, failure, and timeout in `tests/unit/services/test_diagnostic_service.py`
-- [ ] T058 [P] [US4] Integration-test repeatability: blocked before a fix and ready after the fix in `tests/integration/test_diagnostic_blocked.py`
-- [ ] T059 [P] [US4] Security-test audit events, JSON, human output, and saved artifacts for secret leakage in `tests/security/test_diagnostic_redaction.py`
+- [X] T055 [P] [US4] Contract-test no registration, fork, branch, commit, push, PR, review, or configuration write with a write-capable host in `tests/integration/test_diagnostic_ready.py`
+- [X] T056 [P] [US4] Integration-test unchanged registration list and upstream default-branch SHA in `tests/integration/test_diagnostic_ready.py`
+- [X] T057 [P] [US4] Unit-test workspace cleanup on success, failure, and timeout in `tests/unit/services/test_diagnostic_service.py`
+- [X] T058 [P] [US4] Integration-test repeatability: blocked before a fix and ready after the fix in `tests/integration/test_diagnostic_blocked.py`
+- [X] T059 [P] [US4] Security-test audit events, JSON, human output, and saved artifacts for secret leakage in `tests/security/test_diagnostic_redaction.py`
 
 ### Implementation for User Story 4
 
-- [ ] T060 [US4] Wrap the host in the read-only guard and reject store-level registration mutations in `src/scm_agent/services/diagnostic_service.py` and `src/scm_agent/services/diagnostic_checks.py`
-- [ ] T061 [US4] Add `finally` cleanup and interruption handling to `src/scm_agent/services/diagnostic_service.py`
-- [ ] T062 [US4] Record `diagnostic.started`, `diagnostic.completed`, `diagnostic.failed`, and `diagnostic.unavailable` with `remote_side_effects: false` in `src/scm_agent/services/diagnostic_service.py`
-- [ ] T063 [US4] Ensure the diagnostic never runs repository commands, installs packages, starts the sandbox, or calls the model in `src/scm_agent/services/diagnostic_service.py` and `src/scm_agent/services/diagnostic_checks.py`
-- [ ] T064 [US4] Enforce deterministic catalog order and stable JSON ordering in `src/scm_agent/services/diagnostic_checks.py` and `src/scm_agent/services/diagnostic_report.py`
-- [ ] T065 [US4] Add a regression assertion that `ready` never authorizes delivery or creates a run/PR in `tests/integration/test_diagnostic_ready.py`
+- [X] T060 [US4] Wrap the host in the read-only guard and reject store-level registration mutations in `src/scm_agent/services/diagnostic_service.py` and `src/scm_agent/services/diagnostic_checks.py`
+- [X] T061 [US4] Add `finally` cleanup and interruption handling to `src/scm_agent/services/diagnostic_service.py`
+- [X] T062 [US4] Record `diagnostic.started`, `diagnostic.completed`, `diagnostic.failed`, and `diagnostic.unavailable` with `remote_side_effects: false` in `src/scm_agent/services/diagnostic_service.py`
+- [X] T063 [US4] Ensure the diagnostic never runs repository commands, installs packages, starts the sandbox, or calls the model in `src/scm_agent/services/diagnostic_service.py` and `src/scm_agent/services/diagnostic_checks.py`
+- [X] T064 [US4] Enforce deterministic catalog order and stable JSON ordering in `src/scm_agent/services/diagnostic_checks.py` and `src/scm_agent/services/diagnostic_report.py`
+- [X] T065 [US4] Add a regression assertion that `ready` never authorizes delivery or creates a run/PR in `tests/integration/test_diagnostic_ready.py`
 
 **Checkpoint**: All four user stories work independently, and read-only safety is proven by tests.
 
@@ -171,13 +171,13 @@ Single Python project: `src/scm_agent/` and `tests/` at repository root.
 
 **Purpose**: Documentation, performance, and full-gate validation.
 
-- [ ] T066 [P] Add `docs/diagnostics.md` and update `README.md` with readiness statuses, check catalog, remediation, fleet use, and the preflight caveat
-- [ ] T067 [P] Add `tests/performance/test_diagnostic_timing.py` benchmarking single-repo completion under 60 seconds and bounded scan/clone behavior
-- [ ] T068 [P] Update `docs/runbook.md` and `.env.example` with diagnostic operation, bounds, and troubleshooting
-- [ ] T069 Run quickstart scenarios 1–11 from `specs/005-onboarding-diagnostics/quickstart.md` against the fixtures and record results
-- [ ] T070 Run the full quality gates: `uv run pytest`, coverage ≥80%, `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy src`, and the secret scan
-- [ ] T071 Refactor shared check, remediation, and rendering helpers to remove duplication across `src/scm_agent/services/diagnostic_checks.py` and `src/scm_agent/services/diagnostic_report.py`
-- [ ] T072 Update `docs/scheduling.md` to note that diagnostics are recommended before enabling scheduled runs
+- [X] T066 [P] Add `docs/diagnostics.md` and update `README.md` with readiness statuses, check catalog, remediation, fleet use, and the preflight caveat
+- [X] T067 [P] Add `tests/performance/test_diagnostic_timing.py` benchmarking single-repo completion under 60 seconds and bounded scan/clone behavior
+- [X] T068 [P] Update `docs/runbook.md` and `.env.example` with diagnostic operation, bounds, and troubleshooting
+- [X] T069 Run quickstart scenarios 1–11 from `specs/005-onboarding-diagnostics/quickstart.md` against the fixtures and record results
+- [X] T070 Run the full quality gates: `uv run pytest`, coverage ≥80%, `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy src`, and the secret scan
+- [X] T071 Refactor shared check, remediation, and rendering helpers to remove duplication across `src/scm_agent/services/diagnostic_checks.py` and `src/scm_agent/services/diagnostic_report.py`
+- [X] T072 Update `docs/scheduling.md` to note that diagnostics are recommended before enabling scheduled runs
 
 ---
 

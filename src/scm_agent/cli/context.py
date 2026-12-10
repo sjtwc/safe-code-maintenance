@@ -17,6 +17,7 @@ from scm_agent.adapters.persistence.db import (
     init_db,
 )
 from scm_agent.adapters.persistence.dependency_store import DependencyStore
+from scm_agent.adapters.persistence.diagnostic_store import DiagnosticStore
 from scm_agent.adapters.persistence.dry_run_store import DryRunStore
 from scm_agent.adapters.persistence.repositories import SqliteStore
 from scm_agent.adapters.persistence.scheduling_store import SchedulingStore
@@ -29,6 +30,8 @@ from scm_agent.services.audit_service import AuditService
 from scm_agent.services.automation_audit_service import AutomationAuditService
 from scm_agent.services.batch_executor import BatchExecutor
 from scm_agent.services.batch_service import BatchService
+from scm_agent.services.dependency_service import DependencyService
+from scm_agent.services.diagnostic_service import DiagnosticService
 from scm_agent.services.group_service import GroupService
 from scm_agent.services.guardrail_service import GuardrailService
 from scm_agent.services.recovery_service import RecoveryService
@@ -73,6 +76,8 @@ class AppContext:
     _scheduler_service: SchedulerService | None = field(default=None, init=False)
     _dependency_store: DependencyStore | None = field(default=None, init=False)
     _dry_run_store: DryRunStore | None = field(default=None, init=False)
+    _diagnostic_store: DiagnosticStore | None = field(default=None, init=False)
+    _diagnostic_service: DiagnosticService | None = field(default=None, init=False)
 
     @classmethod
     def build(cls, **flags: Any) -> AppContext:
@@ -147,6 +152,30 @@ class AppContext:
         if self._dry_run_store is None:
             self._dry_run_store = DryRunStore(self.session_factory)
         return self._dry_run_store
+
+    @property
+    def diagnostic_store(self) -> DiagnosticStore:
+        if self._diagnostic_store is None:
+            self._diagnostic_store = DiagnosticStore(self.session_factory)
+        return self._diagnostic_store
+
+    @property
+    def diagnostic_service(self) -> DiagnosticService:
+        if self._diagnostic_service is None:
+            self._diagnostic_service = DiagnosticService(
+                settings=self.settings,
+                store=self.store,
+                scheduling=self.scheduling_store,
+                host=self.host,
+                dependency_service=DependencyService(
+                    max_lockfile_size_mb=self.settings.max_lockfile_size_mb,
+                    tool_timeout=self.settings.dependency_tool_timeout_seconds,
+                    max_lockfile_packages=self.settings.max_lockfile_packages,
+                ),
+                diagnostic_store=self.diagnostic_store,
+                workspace_manager=WorkspaceManager(self.workspace_root),
+            )
+        return self._diagnostic_service
 
     @property
     def guardrails(self) -> GuardrailService:

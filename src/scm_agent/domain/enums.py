@@ -129,3 +129,28 @@ class DryRunOutcome(StrEnum):
     UNSUPPORTED_REPOSITORY = "unsupported_repository"
     EXECUTION_ERROR = "execution_error"
     INTERRUPTED = "interrupted"
+
+
+class DiagnosticScope(StrEnum):
+    REPOSITORY = "repository"
+    GROUP = "group"
+
+
+class DiagnosticStatus(StrEnum):
+    READY = "ready"
+    READY_WITH_WARNINGS = "ready_with_warnings"
+    BLOCKED = "blocked"
+    UNAVAILABLE = "unavailable"
+
+
+class DiagnosticSeverity(StrEnum):
+    INFO = "info"
+    WARNING = "warning"
+    BLOCKING = "blocking"
+
+
+class DiagnosticCheckStatus(StrEnum):
+    PASS = "pass"
+    WARN = "warn"
+    FAIL = "fail"
+    SKIP = "skip"
